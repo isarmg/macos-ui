@@ -18,8 +18,11 @@ public static class NativeWindow {
 }
 "@
 
-function Capture-App([string]$Binary, [string]$Theme, [string]$Label) {
-    $proc = Start-Process -FilePath "./target/debug/$Binary.exe" -ArgumentList "--appearance=$Theme", "--compare-window" -PassThru -RedirectStandardError "native-screenshots/$Label.stderr.log" -RedirectStandardOutput "native-screenshots/$Label.stdout.log"
+function Capture-App([string]$Binary, [string]$Theme, [string]$Label, [string]$Extra = "") {
+    $env:MACOS_UI_CAPSULE_AUDIT = if ($Label -like "capsule-audit*") { "1" } else { "0" }
+    $startArgs = @("--appearance=$Theme", "--compare-window")
+    if ($Extra) { $startArgs += $Extra }
+    $proc = Start-Process -FilePath "./target/debug/$Binary.exe" -ArgumentList $startArgs -PassThru -RedirectStandardError "native-screenshots/$Label.stderr.log" -RedirectStandardOutput "native-screenshots/$Label.stdout.log"
     try {
         $handle = [IntPtr]::Zero
         for ($i = 0; $i -lt 45; $i++) {
@@ -69,6 +72,7 @@ function Capture-App([string]$Binary, [string]$Theme, [string]$Label) {
 try {
     Capture-App "gallery" "light" "gallery-windows-light"
     Capture-App "demo" "dark" "focus-desk-windows-dark"
+    Capture-App "gallery" "light" "capsule-audit-windows" "--capsule-audit"
 } catch {
     Write-Output $_.Exception.Message
     exit 1

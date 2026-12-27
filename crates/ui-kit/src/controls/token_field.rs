@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, PathBuilder,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point, px,
+    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
 use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid};
 
@@ -79,6 +79,7 @@ impl RenderOnce for TokenField {
                 let rm_handler = self.on_remove.clone();
                 let rm_id = ElementId::Name(format!("{}-rm-{}", self.id, idx).into());
 
+                let audit = super::capsule_audit_box(format!("chip-{}-{}", self.id, idx), tok.clone());
                 let chip_spec = theme.corner(px(3.5));
                 let mut chip = div()
                     .relative()
@@ -100,6 +101,7 @@ impl RenderOnce for TokenField {
                         Some((chip_rim, hairline)),
                         None,
                     ))
+                    .when_some(audit, |b, a| b.child(a))
                     .child(div().relative().child(tok));
 
                 if let Some(h) = rm_handler {

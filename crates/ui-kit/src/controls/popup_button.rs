@@ -160,6 +160,7 @@ impl RenderOnce for PopUpButton {
         let hov_bot = hov_top.opacity((hov_top.a * 0.92).max(0.25));
 
         let trigger_id = ElementId::Name(format!("{}-trigger", self.id).into());
+        let audit = super::capsule_audit_box(format!("popup-{}", self.id), selected_label.clone());
         let trigger = gpui_base::Button::new(trigger_id)
             .accessibility_label(selected_label.clone())
             .relative()
@@ -191,6 +192,7 @@ impl RenderOnce for PopUpButton {
                 hairline,
                 false,
             ))
+            .when_some(audit, |b, a| b.child(a))
             .child(div().relative().child(selected_label))
             .child(div().relative().child(chevron_orb));
 

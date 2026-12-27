@@ -132,6 +132,7 @@ impl Badge {
 
 impl RenderOnce for Badge {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let audit = super::capsule_audit_box(format!("badge-{:?}-{}", self.variant, self.label), self.label.clone());
         let tokens = cx.theme_tokens();
         let hairline = PhysicalPixelGrid::from_window(window).hairline();
         let is_dark = tokens.mode.is_dark();
@@ -196,6 +197,7 @@ impl RenderOnce for Badge {
                 Some((border, hairline)),
                 None,
             ))
+            .when_some(audit, |b, a| b.child(a))
             .child(div().relative().child(self.label))
     }
 }

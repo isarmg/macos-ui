@@ -184,6 +184,7 @@ impl Selectable for Button {
 
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let audit = super::capsule_audit_box(format!("button-{}", self.id), self.label.clone());
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
@@ -378,6 +379,7 @@ impl RenderOnce for Button {
             .focus_visible(move |s| apply_focus_ring(s, &tokens))
             .styles(move |st| st.disabled(move |d| d.text_color(disabled_fg)))
             .child(bg_layer)
+            .when_some(audit, |b, a| b.child(a))
             .when_some(self.leading_icon, |this, icon| {
                 this.child(div().relative().flex_shrink_0().child(icon))
             })

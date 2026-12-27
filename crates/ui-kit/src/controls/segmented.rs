@@ -128,6 +128,7 @@ impl RenderOnce for SegmentedControl {
             let item_tokens = tokens.clone();
 
             let tab_id = ElementId::Name(format!("{}-seg-{}", self.id, idx).into());
+            let audit = super::capsule_audit_box(format!("segment-{}-{}", self.id, idx), item.label.clone());
 
             let mut tab = gpui_base::Tab::new(tab_id)
                 .selected(is_selected)
@@ -174,6 +175,7 @@ impl RenderOnce for SegmentedControl {
                         None,
                     )
                 })
+                .when_some(audit, |tab, a| tab.child(a))
                 .child(div().relative().child(item.label));
 
             if let Some(handler) = on_change {

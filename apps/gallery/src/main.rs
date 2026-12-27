@@ -12,6 +12,7 @@
 //!   TextField, ListItem, Popover, Modal)
 
 mod app;
+mod capsule_audit;
 
 use gpui::{AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 use ui_platform::PlatformContext;
@@ -22,7 +23,8 @@ fn main() {
         app::GalleryApp::install_menus(cx);
 
         let platform = PlatformContext::global(cx);
-        let compact = std::env::args().any(|arg| arg == "--compare-window");
+        let audit = std::env::args().any(|arg| arg == "--capsule-audit");
+        let compact = audit || std::env::args().any(|arg| arg == "--compare-window");
         let logical_size = if compact { size(px(960.0), px(620.0)) } else { size(px(1160.0), px(760.0)) };
         let bounds = Bounds::centered(None, logical_size, cx);
 
@@ -33,10 +35,15 @@ fn main() {
             ..Default::default()
         };
 
-        gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| app::GalleryApp::new(window, cx))
-        })
-        .detach();
+        if audit {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| capsule_audit::CapsuleAudit::new(window, cx))
+            }).detach();
+        } else {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| app::GalleryApp::new(window, cx))
+            }).detach();
+        }
         cx.activate(true);
     });
 }

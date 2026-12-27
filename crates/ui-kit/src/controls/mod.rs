@@ -53,3 +53,17 @@ fn sync_input_focus(
     }
     focused && !disabled
 }
+
+/// Opt-in geometry probe for real component audit mode. The absolute canvas
+/// participates in painting only, never modifies the control layout/hit area.
+fn capsule_audit_box(id: String, label: gpui::SharedString) -> Option<gpui::AnyElement> {
+    use gpui::{IntoElement, Styled, canvas};
+    if std::env::var("MACOS_UI_CAPSULE_AUDIT").as_deref() != Ok("1") { return None; }
+    Some(canvas(|_, _, _| (), move |bounds, (), window, _| {
+        eprintln!("CAPSULE_BOX\t{}\t{}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}",
+            id, label.replace(['\n','\t'], " "),
+            f32::from(bounds.origin.x), f32::from(bounds.origin.y),
+            f32::from(bounds.size.width), f32::from(bounds.size.height),
+            window.scale_factor());
+    }).absolute().inset_0().into_any_element())
+}

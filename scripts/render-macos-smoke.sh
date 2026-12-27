@@ -43,7 +43,10 @@ if bitmap.pixelsWide < 500 || bitmap.pixelsHigh < 350 || colors.count < 16 { exi
 SWIFT
 capture() {
   local binary="$1" theme="$2" label="$3"
-  "./target/debug/$binary" "--appearance=$theme" --compare-window >"native-screenshots/$label.log" 2>&1 &
+  shift 3
+  local audit=0
+  [[ "$label" == capsule-audit* ]] && audit=1
+  MACOS_UI_CAPSULE_AUDIT="$audit" "./target/debug/$binary" "--appearance=$theme" --compare-window "$@" >"native-screenshots/$label.log" 2>&1 &
   app_pid=$!
   local window_id=""
   for _ in $(seq 1 15); do
@@ -73,3 +76,4 @@ capture() {
 }
 capture gallery light gallery-macos-light
 capture demo dark focus-desk-macos-dark
+capture gallery light capsule-audit-macos --capsule-audit

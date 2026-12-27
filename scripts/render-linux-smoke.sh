@@ -24,7 +24,9 @@ capture() {
   local dpi=96
   if [[ "$scale" == "1.5" ]]; then dpi=144; fi
   printf 'Xft.dpi: %s\n' "$dpi" | xrdb -merge
-  GPUI_X11_SCALE_FACTOR="$scale" "./target/debug/$binary" "--appearance=$theme" "$@" >"screenshots/${label}.log" 2>&1 &
+  local audit=0
+  [[ "$label" == capsule-audit* ]] && audit=1
+  GPUI_X11_SCALE_FACTOR="$scale" MACOS_UI_CAPSULE_AUDIT="$audit" "./target/debug/$binary" "--appearance=$theme" "$@" >"screenshots/${label}.log" 2>&1 &
   app_pid=$!
   local window_id=""
   for _ in $(seq 1 60); do
@@ -123,6 +125,8 @@ capture gallery "macOS HIG Gallery" gallery-compact-light-100 light 1.0 960 620 
 capture demo "Focus Desk" focus-desk-compact-light-100 light 1.0 960 620 --compare-window
 capture demo "Focus Desk" focus-desk-compact-dark-100 dark 1.0 960 620 --compare-window
 capture demo "Focus Desk" focus-desk-long-content-compact light 1.0 960 620 --compare-window --layout-stress
+capture gallery "macOS HIG Gallery" capsule-audit-light-100 light 1.0 960 620 --capsule-audit
+capture gallery "macOS HIG Gallery" capsule-audit-light-150 light 1.5 1440 930 --capsule-audit
 
 # Confirm that high DPI was actually applied by GPUI, not merely requested or
 # post-processed in ImageMagick. The same logical launch size yields 1.5x pixels.
