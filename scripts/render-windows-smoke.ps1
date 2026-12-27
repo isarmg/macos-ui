@@ -14,12 +14,12 @@ public static class NativeWindow {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
-    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hWnd);
 }
 "@
 
 function Capture-App([string]$Binary, [string]$Theme, [string]$Label) {
-    $proc = Start-Process -FilePath "./target/debug/$Binary.exe" -ArgumentList "--appearance=$Theme" -PassThru -RedirectStandardError "native-screenshots/$Label.stderr.log" -RedirectStandardOutput "native-screenshots/$Label.stdout.log"
+    $proc = Start-Process -FilePath "./target/debug/$Binary.exe" -ArgumentList "--appearance=$Theme", "--compare-window" -PassThru -RedirectStandardError "native-screenshots/$Label.stderr.log" -RedirectStandardOutput "native-screenshots/$Label.stdout.log"
     try {
         $handle = [IntPtr]::Zero
         for ($i = 0; $i -lt 45; $i++) {
@@ -34,9 +34,6 @@ function Capture-App([string]$Binary, [string]$Theme, [string]$Label) {
         }
         $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
         if ($screen.Width -lt 900 -or $screen.Height -lt 600) { throw "CAPTURE_UNAVAILABLE: desktop is too small ($screen)" }
-        $w = [Math]::Min(1160, $screen.Width - 20)
-        $h = [Math]::Min(760, $screen.Height - 20)
-        [void][NativeWindow]::MoveWindow($handle, $screen.X + 10, $screen.Y + 10, $w, $h, $true)
         [void][NativeWindow]::SetForegroundWindow($handle)
         Start-Sleep -Seconds 3
         if ([NativeWindow]::GetForegroundWindow() -ne $handle) { throw "CAPTURE_UNAVAILABLE: cannot put HWND in foreground." }
@@ -45,6 +42,10 @@ function Capture-App([string]$Binary, [string]$Theme, [string]$Label) {
         $point = New-Object NativeWindow+POINT
         if (-not [NativeWindow]::ClientToScreen($handle, [ref]$point)) { throw "CAPTURE_UNAVAILABLE: no screen coordinates." }
         $width = $rect.Right - $rect.Left; $height = $rect.Bottom - $rect.Top
+        $dpi = [NativeWindow]::GetDpiForWindow($handle)
+        if ($dpi -eq 0) { throw "CAPTURE_UNAVAILABLE: no window DPI." }
+        $logicalWidth = [Math]::Round($width * 96.0 / $dpi, 1)
+        $logicalHeight = [Math]::Round($height * 96.0 / $dpi, 1)
         if ($width -lt 500 -or $height -lt 350) { throw "CAPTURE_UNAVAILABLE: client too small." }
         $bitmap = New-Object System.Drawing.Bitmap($width, $height)
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
@@ -58,7 +59,7 @@ function Capture-App([string]$Binary, [string]$Theme, [string]$Label) {
             }
             if ($colors.Count -lt 16) { throw "CAPTURE_UNAVAILABLE: uniform framebuffer rejected." }
             $bitmap.Save("native-screenshots/$Label.png",[System.Drawing.Imaging.ImageFormat]::Png)
-            Write-Output "CAPTURE_SUCCESS: $Label, PID=$($proc.Id), HWND=$handle, physical_pixels=${width}x${height}, sampled_colors=$($colors.Count)"
+            Write-Output "CAPTURE_SUCCESS: $Label, PID=$($proc.Id), HWND=$handle, physical_pixels=${width}x${height}, dpi=$dpi, logical_client=${logicalWidth}x${logicalHeight}, sampled_colors=$($colors.Count)"
         } finally { $graphics.Dispose(); $bitmap.Dispose() }
     } finally {
         if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }

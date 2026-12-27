@@ -22,7 +22,9 @@ fn main() {
         app::GalleryApp::install_menus(cx);
 
         let platform = PlatformContext::global(cx);
-        let bounds = Bounds::centered(None, size(px(1160.0), px(760.0)), cx);
+        let compact = std::env::args().any(|arg| arg == "--compare-window");
+        let logical_size = if compact { size(px(960.0), px(620.0)) } else { size(px(1160.0), px(760.0)) };
+        let bounds = Bounds::centered(None, logical_size, cx);
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

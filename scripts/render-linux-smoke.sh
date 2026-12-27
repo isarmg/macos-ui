@@ -20,10 +20,11 @@ trap cleanup EXIT
 
 capture() {
   local binary="$1" window_name="$2" label="$3" theme="$4" scale="$5" width="$6" height="$7"
+  shift 7
   local dpi=96
   if [[ "$scale" == "1.5" ]]; then dpi=144; fi
   printf 'Xft.dpi: %s\n' "$dpi" | xrdb -merge
-  GPUI_X11_SCALE_FACTOR="$scale" "./target/debug/$binary" "--appearance=$theme" >"screenshots/${label}.log" 2>&1 &
+  GPUI_X11_SCALE_FACTOR="$scale" "./target/debug/$binary" "--appearance=$theme" "$@" >"screenshots/${label}.log" 2>&1 &
   app_pid=$!
   local window_id=""
   for _ in $(seq 1 60); do
@@ -86,6 +87,29 @@ capture() {
     [[ "$changed" =~ ^[0-9]+$ && "$changed" -gt 1000 ]]
     xdotool key Escape
   fi
+  if [[ "$label" == "focus-desk-long-content-compact" ]]; then
+    # Real wheel events drive the scrollable detail area, without touching
+    # the list or moving the fixed inspector header and delete footer.
+    xdotool mousemove --window "$window_id" 840 350
+    xdotool click --repeat 40 --delay 20 5
+    sleep 2
+    import -window "$window_id" screenshots/focus-desk-long-content-scrolled.png
+    local scroll_delta
+    scroll_delta="$(compare -metric AE "screenshots/${label}.png" screenshots/focus-desk-long-content-scrolled.png null: 2>&1 || true)"
+    scroll_delta="${scroll_delta%% *}"
+    echo "inspector_wheel_changed_pixels=$scroll_delta" | tee -a screenshots/capture-report.txt
+    [[ "$scroll_delta" =~ ^[0-9]+$ && "$scroll_delta" -gt 1500 ]]
+    # A long title must not displace the anchored footer or dialog buttons.
+    xdotool mousemove --window "$window_id" 904 590 click 1
+    sleep 2
+    import -window "$window_id" screenshots/focus-desk-long-content-confirmation.png
+    local confirmation_delta
+    confirmation_delta="$(compare -metric AE screenshots/focus-desk-long-content-scrolled.png screenshots/focus-desk-long-content-confirmation.png null: 2>&1 || true)"
+    confirmation_delta="${confirmation_delta%% *}"
+    echo "long_title_confirmation_changed_pixels=$confirmation_delta" | tee -a screenshots/capture-report.txt
+    [[ "$confirmation_delta" =~ ^[0-9]+$ && "$confirmation_delta" -gt 1000 ]]
+    xdotool key Escape
+  fi
   kill "$app_pid"
   wait "$app_pid" || true
   app_pid=""
@@ -95,8 +119,10 @@ capture gallery "macOS HIG Gallery" gallery-light-100 light 1.0 auto auto
 capture demo "Focus Desk" focus-desk-light-100 light 1.0 auto auto
 capture gallery "macOS HIG Gallery" gallery-dark-150 dark 1.5 auto auto
 capture demo "Focus Desk" focus-desk-dark-150 dark 1.5 auto auto
-capture gallery "macOS HIG Gallery" gallery-compact-light-100 light 1.0 960 620
-capture demo "Focus Desk" focus-desk-compact-light-100 light 1.0 960 620
+capture gallery "macOS HIG Gallery" gallery-compact-light-100 light 1.0 960 620 --compare-window
+capture demo "Focus Desk" focus-desk-compact-light-100 light 1.0 960 620 --compare-window
+capture demo "Focus Desk" focus-desk-compact-dark-100 dark 1.0 960 620 --compare-window
+capture demo "Focus Desk" focus-desk-long-content-compact light 1.0 960 620 --compare-window --layout-stress
 
 # Confirm that high DPI was actually applied by GPUI, not merely requested or
 # post-processed in ImageMagick. The same logical launch size yields 1.5x pixels.

@@ -108,6 +108,7 @@ struct DemoApp {
 
     search_query: String,
     list_scroll: ScrollHandle,
+    inspector_scroll: ScrollHandle,
     settings_scroll: ScrollHandle,
     toast: Option<ToastNotice>,
 
@@ -658,7 +659,7 @@ impl DemoApp {
             cx.notify();
         });
 
-        let tasks = vec![
+        let mut tasks = vec![
             TaskItem {
                 id: 1,
                 title: "通栏半透明侧边栏与统一自绘材质".into(),
@@ -696,6 +697,13 @@ impl DemoApp {
                 progress: 1.0,
             },
         ];
+        // Opt-in sample for testing real text/layout behavior at compact
+        // window sizes. The live application uses the same widgets and data
+        // model as a title/remark entered through its normal creation dialog.
+        if std::env::args().any(|arg| arg == "--layout-stress") {
+            tasks[0].title = "跨平台视觉验收 / Responsive CJK and English project — VeryLongIdentifierWithoutWhitespace_12345678901234567890".into();
+            tasks[0].note = (0..12).map(|n| format!("第{}项：确认中文、日本語、한글、English和数字在窄窗口中仍完整可读。 Verify spacing, wrapping, navigation, and scroll boundaries.", n+1)).collect::<Vec<_>>().join("\n").into();
+        }
 
         Self {
             focus,
@@ -716,6 +724,7 @@ impl DemoApp {
             pending_delete_id: None,
             search_query: String::new(),
             list_scroll: ScrollHandle::new(),
+            inspector_scroll: ScrollHandle::new(),
             settings_scroll: ScrollHandle::new(),
             toast: None,
             appearance: match launch_mode {
@@ -775,6 +784,7 @@ impl DemoApp {
             },
         );
         self.selected_task_id = Some(id);
+        self.inspector_scroll.set_offset(point(px(0.0), px(0.0)));
         if self.nav == NavSection::Completed || self.nav == NavSection::Settings {
             self.nav = NavSection::All;
         }
@@ -852,6 +862,7 @@ impl DemoApp {
             let removed = self.tasks.remove(pos);
             if self.selected_task_id == Some(id) {
                 self.selected_task_id = self.filtered_tasks().first().map(|t| t.id);
+                self.inspector_scroll.set_offset(point(px(0.0), px(0.0)));
             }
             self.show_toast("已删除任务", format!("已移除「{}」。", removed.title));
             cx.notify();
@@ -1556,8 +1567,11 @@ impl DemoApp {
                         ))
                         .on_click(move |_, _, cx| {
                             e_select.update(cx, |this, cx| {
-                                this.selected_task_id = Some(id);
-                                cx.notify();
+                                if this.selected_task_id != Some(id) {
+                                    this.selected_task_id = Some(id);
+                                    this.inspector_scroll.set_offset(point(px(0.0), px(0.0)));
+                                    cx.notify();
+                                }
                             });
                         })
                         .child(
@@ -1591,6 +1605,9 @@ impl DemoApp {
                                         .gap(px(7.0))
                                         .child(
                                             div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate()
                                                 .text_size(px(13.5))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(if task.completed {
@@ -1601,14 +1618,18 @@ impl DemoApp {
                                                 .child(task.title.clone()),
                                         )
                                         .when(task.pinned, |row| {
-                                            row.child(Badge::new("置顶").accent())
+                                            row.child(div().flex_shrink_0().child(Badge::new("置顶").accent()))
                                         })
                                         .when(task.completed, |row| {
-                                            row.child(Badge::new("已完成").success())
+                                            row.child(div().flex_shrink_0().child(Badge::new("已完成").success()))
                                         }),
                                 )
                                 .child(
                                     div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .line_clamp(2)
+                                        .overflow_hidden()
                                         .text_size(px(12.0))
                                         .text_color(tokens.text.secondary)
                                         .child(task.note.clone()),
@@ -1762,16 +1783,18 @@ impl DemoApp {
 
                 div()
                     .flex_1()
+                    .min_h_0()
                     .flex()
                     .flex_col()
-                    .gap(px(14.0))
-                    // Inspector Header
+                    .gap(px(12.0))
+                    // Inspector header and action footer remain fixed while detail content scrolls.
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
                             .justify_between()
+                            .flex_shrink_0()
                             .child(
                                 div()
                                     .text_size(px(11.0))
@@ -1781,14 +1804,39 @@ impl DemoApp {
                             )
                             .child(Badge::new(tag_label(task.tag)).accent()),
                     )
-                    // Title + Note
                     .child(
                         div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(
+                                div()
+                                    .id("inspector-detail-scroll")
+                                    .size_full()
+                                    .pr(px(12.0))
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.inspector_scroll)
+                                    .child(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(14.0))
+                    // Title + Note: the original text remains available here.
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .gap(px(6.0))
                             .child(
                                 div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .whitespace_normal()
                                     .text_size(px(15.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(tokens.text.primary)
@@ -1796,6 +1844,9 @@ impl DemoApp {
                             )
                             .child(
                                 div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .whitespace_normal()
                                     .text_size(px(12.5))
                                     .text_color(tokens.text.secondary)
                                     .child(task.note.clone()),
@@ -1906,12 +1957,26 @@ impl DemoApp {
                             )
                             .child(tag_dots),
                     )
-                    .child(div().flex_1())
+                                    ),
+                            )
+                            .child(
+                                gpui_base::Scrollbar::vertical(&self.inspector_scroll)
+                                    .id("inspector-scrollbar")
+                                    .mode(gpui_base::ScrollbarMode::Always)
+                                    .styles(|style| style
+                                        .track(|track| track.width(px(10.0)).bg(gpui::transparent_black()))
+                                        .thumb(|thumb| thumb.width(px(5.0)).inset(px(2.0)).radius(px(3.0)).bg(tokens.text.tertiary.opacity(0.6)))
+                                        .thumb_hover(|thumb| thumb.width(px(6.0)).inset(px(2.0)).radius(px(3.0)).bg(tokens.text.secondary.opacity(0.8)))
+                                        .thumb_active(|thumb| thumb.width(px(6.0)).inset(px(2.0)).radius(px(3.0)).bg(tokens.text.secondary)),
+                                    ),
+                            ),
+                    )
                     // Keep routine inspection quiet. The red filled action belongs only
                     // in the explicit confirmation sheet, not across the whole panel.
                     .child(
                         div()
                             .pt(px(6.0))
+                            .flex_shrink_0()
                             .flex()
                             .flex_row()
                             .items_center()
@@ -2791,12 +2856,19 @@ impl DemoApp {
             .description("此操作会永久移除任务，无法撤销。")
             .body(
                 div()
+                    .id("delete-confirm-title")
+                    .w_full()
+                    .max_h(px(120.0))
+                    .overflow_y_scroll()
                     .px(px(6.0))
                     .py(px(8.0))
-                    .text_size(tokens.typography.body)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tokens.text.primary)
-                    .child(title),
+                    .child(
+                        div().w_full().min_w_0().whitespace_normal()
+                            .text_size(tokens.typography.body)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tokens.text.primary)
+                            .child(title),
+                    ),
             )
             // Some GPUI backends route Enter to the dialog rather than to its
             // focused button. Check the actual focus handle before acting;
@@ -3081,7 +3153,9 @@ fn main() {
         ui_kit::init_with_fonts(cx, embedded_apple_fonts());
 
         let platform = PlatformContext::global(cx);
-        let bounds = Bounds::centered(None, size(px(1080.0), px(690.0)), cx);
+        let compact = std::env::args().any(|arg| arg == "--compare-window");
+        let logical_size = if compact { size(px(960.0), px(620.0)) } else { size(px(1080.0), px(690.0)) };
+        let bounds = Bounds::centered(None, logical_size, cx);
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

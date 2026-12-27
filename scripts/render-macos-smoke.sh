@@ -21,6 +21,9 @@ for entry in entries {
     guard (entry[kCGWindowOwnerPID as String] as? Int) == pid,
           (entry[kCGWindowLayer as String] as? Int) == 0,
           let windowID = entry[kCGWindowNumber as String] as? Int else { continue }
+    if let bounds = entry[kCGWindowBounds as String] as? [String: Any] {
+        FileHandle.standardError.write(Data("WindowServer_logical_bounds=\(bounds)\n".utf8))
+    }
     print(windowID)
     break
 }
@@ -40,7 +43,7 @@ if bitmap.pixelsWide < 500 || bitmap.pixelsHigh < 350 || colors.count < 16 { exi
 SWIFT
 capture() {
   local binary="$1" theme="$2" label="$3"
-  "./target/debug/$binary" "--appearance=$theme" >"native-screenshots/$label.log" 2>&1 &
+  "./target/debug/$binary" "--appearance=$theme" --compare-window >"native-screenshots/$label.log" 2>&1 &
   app_pid=$!
   local window_id=""
   for _ in $(seq 1 15); do
@@ -54,7 +57,7 @@ capture() {
     return 1
   fi
   sleep 2
-  if ! screencapture -x -l "$window_id" "native-screenshots/$label.png"; then
+  if ! screencapture -x -o -l "$window_id" "native-screenshots/$label.png"; then
     echo "CAPTURE_UNAVAILABLE: macOS screen capture failed for window $window_id."
     return 1
   fi
