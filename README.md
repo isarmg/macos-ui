@@ -115,3 +115,5 @@ let badge = Badge::new("状态", h);
 cargo run -p gallery -- --capsule-audit --audit-heights=15,40 --appearance=light
 cargo run -p gallery -- --capsule-audit --audit-heights=45,50 --appearance=dark
 ```
+
+极小高度由调用者自行决定，5/10px 仅保证合法数值与数学比例，不宣称真实易读。15px 的9px名义字号可包含比em更高的重音/下伸字形，实图会单独报告顶底距离和曲线端部距离；原高字号不被静默改动，曲线端部仍要求至少2物理像素的墨迹中心间隙。正常高度≥20px的完整轮廓验收门槛不变。
