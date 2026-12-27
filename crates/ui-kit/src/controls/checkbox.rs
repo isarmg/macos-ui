@@ -64,12 +64,7 @@ impl RenderOnce for Checkbox {
         let hairline = grid.hairline();
         let spec = tokens.corner(tokens.radius.checkbox);
         let is_filled = !matches!(self.state, CheckboxState::Unchecked);
-        let is_active = tokens.activity.is_active();
-        let glyph_color = if is_active {
-            tokens.text.on_accent
-        } else {
-            tokens.text.secondary
-        };
+        let glyph_color = tokens.text.on_accent;
         let state = self.state;
         let focus_tokens = tokens.clone();
 

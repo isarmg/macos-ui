@@ -338,6 +338,15 @@ pub struct ThemeTokens {
 }
 
 impl ThemeTokens {
+    /// Destructive ink on neutral surfaces; use the filled token only on filled controls.
+    pub fn destructive_ink(&self) -> Hsla {
+        if self.mode.is_dark() {
+            Hsla::from(gpui::rgba(0xFFAAA8FF))
+        } else {
+            Hsla::from(gpui::rgba(0x982629FF))
+        }
+    }
+
     /// Builds a [`ContinuousCornerSpec`] using the active design-system corner curve.
     pub fn corner(&self, radius: Pixels) -> ContinuousCornerSpec {
         ContinuousCornerSpec::new(radius, self.corner_curve)

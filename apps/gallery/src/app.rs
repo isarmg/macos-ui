@@ -544,26 +544,10 @@ impl GalleryApp {
         };
         let entity_text_scale = cx.entity().clone();
         let current_accent = tokens.accent_color;
-        let is_dark_mode = tokens.mode.is_dark();
         let accent_swatches_row = {
             let mut row = div().px(px(6.0)).pt(px(4.0)).flex().flex_row().items_center().gap(px(7.0));
             for &acc in AccentColor::ALL {
-                let col = match (acc, is_dark_mode) {
-                    (AccentColor::Blue, false) => Hsla::from(rgba(0x007AFFFF)),
-                    (AccentColor::Blue, true) => Hsla::from(rgba(0x0A84FFFF)),
-                    (AccentColor::Purple, false) => Hsla::from(rgba(0x8944ABFF)),
-                    (AccentColor::Purple, true) => Hsla::from(rgba(0xBF5AF2FF)),
-                    (AccentColor::Pink, false) => Hsla::from(rgba(0xD83B8AFF)),
-                    (AccentColor::Pink, true) => Hsla::from(rgba(0xFF375FFF)),
-                    (AccentColor::Red, false) => Hsla::from(rgba(0xD93025FF)),
-                    (AccentColor::Red, true) => Hsla::from(rgba(0xFF453AFF)),
-                    (AccentColor::Orange, false) => Hsla::from(rgba(0xE06C00FF)),
-                    (AccentColor::Orange, true) => Hsla::from(rgba(0xFF9F0AFF)),
-                    (AccentColor::Green, false) => Hsla::from(rgba(0x248A3DFF)),
-                    (AccentColor::Green, true) => Hsla::from(rgba(0x30D158FF)),
-                    (AccentColor::Graphite, false) => Hsla::from(rgba(0x78787DFF)),
-                    (AccentColor::Graphite, true) => Hsla::from(rgba(0x8E8E93FF)),
-                };
+                let col = ui_theme::accent_swatch(acc, tokens.mode);
                 let selected = acc == current_accent;
                 let e_acc = cx.entity().clone();
                 row = row.child(

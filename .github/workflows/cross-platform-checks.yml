@@ -1,0 +1,34 @@
+name: Cross-platform GPUI checks
+
+on:
+  push:
+    branches: [main, "candidate/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libx11-dev libx11-xcb-dev libssl-dev libdbus-1-dev libasound2-dev pkg-config clang cmake fonts-noto-cjk mesa-vulkan-drivers
+      - name: Check all applications
+        run: cargo check --workspace --locked
+      - name: Unit and architecture tests
+        run: cargo test --workspace --locked
+      - name: Real GPUI event dispatch test (Linux headless)
+        if: runner.os == 'Linux'
+        env:
+          GPUI_HEADLESS: "1"
+        run: cargo test -p gallery --locked headless_gallery -- --ignored

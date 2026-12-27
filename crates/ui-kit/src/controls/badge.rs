@@ -156,7 +156,7 @@ impl RenderOnce for Badge {
                 let c = if is_dark {
                     Hsla::from(rgba(0x30D158FF))
                 } else {
-                    Hsla::from(rgba(0x248A3DFF))
+                    Hsla::from(rgba(0x195F38FF))
                 };
                 (c.opacity(if is_dark { 0.20 } else { 0.12 }), c, c.opacity(0.24))
             }
@@ -164,12 +164,12 @@ impl RenderOnce for Badge {
                 let c = if is_dark {
                     Hsla::from(rgba(0xFF9F0AFF))
                 } else {
-                    Hsla::from(rgba(0xC96400FF))
+                    Hsla::from(rgba(0x87400CFF))
                 };
                 (c.opacity(if is_dark { 0.20 } else { 0.12 }), c, c.opacity(0.24))
             }
             BadgeVariant::Destructive => {
-                let c = tokens.control.destructive;
+                let c = tokens.destructive_ink();
                 (c.opacity(if is_dark { 0.22 } else { 0.12 }), c, c.opacity(0.26))
             }
         };

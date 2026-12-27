@@ -2,9 +2,12 @@
 
 一套“**视觉语法统一对标 Apple HIG（macOS 设计语言），系统交互严格遵守当前 OS 规范**”的跨平台桌面应用控件体系与 Rust 工程骨架，基于独立 `gpui` (`0.3.0`) 与无样式交互底座 `gpui-base` (`1.1.0`)。
 
-- **阶段一（当前）**：Windows 11（22H2+ 原生 DWM Mica / Mica Alt / Acrylic、自定义透明标题栏 + 右上角窗口控制区 + 原生 Snap Layouts、100%/125%/150% DPI 物理 1px 发丝线、全平台统一 Apple 字体栈 `SF Pro Text` / `SF Pro Display` / `PingFang SC` / `SF Mono` 与中文 IME 候选框定位）。
-- **阶段二**：平滑扩展至 macOS（Vibrancy、左上交通灯安全区、原生顶部菜单栏，`ui-kit` 零改动）。
-- **未来**：通过 `ui-platform` 演进至 Linux / Web（同样共享统一的 Apple 字体栈与 `assets/fonts/` 自动加载机制）。
+## 视觉设计与平台边界
+
+- macOS、Windows 11、Linux 共享 GPUI 控件、连续圆角、语义颜色、间距、字体配置与交互状态；外观不依赖 OS 原生控件。
+- 以更清晰的层级、克制的玻璃效果、亮暗主题及统一的强调色实现独立视觉风格。所有强调色填充/悬停/按下的白色前景采用 4.5:1 对比度底线，辅助文字与失焦状态仍应清晰。
+- 窗口管理保留各平台原生习惯：Windows Snap Layouts、macOS 交通灯与原生菜单、Linux 不透明回退。系统合成器、系统字体安装与抗锯齿差异不能保证逐像素一致。
+- 跨平台检查由 CI 验证编译和单元测试；真正的桌面截图与交互验收仍需各 OS 实机测试，不将编译成功等同视觉一致。
 
 ## 三层解耦架构
 
@@ -17,7 +20,8 @@
 │   └── ui-kit/         # Apple HIG 审美组件库（基于 gpui-base，零 #[cfg(target_os)]）
 └── apps/
     ├── gallery/        # 单页 Component Gallery 验收工作台
-    └── desktop/        # 正式业务应用壳骨架
+    ├── desktop/        # 正式业务应用壳骨架
+    └── demo/           # Focus Desk 可交互样例
 ```
 
 ## 快速运行与验证
@@ -32,7 +36,12 @@ cargo run -p gallery
 cargo run -p desktop
 ```
 
-### 3. 运行单元测试与架构检查
+### 3. 运行 Focus Desk 样例
+```bash
+cargo run -p demo
+```
+
+### 4. 运行单元测试与架构检查
 ```bash
 cargo test --workspace
 cargo check --workspace

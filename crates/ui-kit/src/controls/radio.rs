@@ -62,12 +62,7 @@ impl RenderOnce for Radio {
         let hairline = grid.hairline();
         let focus_tokens = tokens.clone();
         let circle_spec = tokens.corner(RadiusScale::capsule(px(14.0)));
-        let is_active = tokens.activity.is_active();
-        let dot_color = if is_active {
-            tokens.text.on_accent
-        } else {
-            tokens.text.secondary
-        };
+        let dot_color = tokens.text.on_accent;
 
         let circle = div()
             .relative()

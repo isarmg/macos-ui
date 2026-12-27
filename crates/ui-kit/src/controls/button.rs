@@ -176,11 +176,8 @@ impl RenderOnce for Button {
 
         let (fg, shadows, bg_layer) = match self.variant {
             ButtonVariant::Primary => {
-                let fg = if is_active {
-                    tokens.text.on_accent
-                } else {
-                    tokens.text.secondary
-                };
+                let fg = tokens.text.on_accent;
+                let fill = if self.selected || self.open { tokens.control.accent_active } else { tokens.control.accent };
                 let sh = vec![BoxShadow {
                     color: gpui::Hsla::from(rgba(0x00000018)),
                     offset: point(px(0.0), px(1.0)),
@@ -191,7 +188,7 @@ impl RenderOnce for Button {
                 let layer = interactive_glass_layer(
                     corner_spec,
                     tokens.control.accent_hi,
-                    tokens.control.accent,
+                    fill,
                     tokens.control.accent_hi.opacity(0.95),
                     tokens.control.accent_hover,
                     gpui::black().opacity(0.14),
@@ -256,10 +253,8 @@ impl RenderOnce for Button {
                 (tokens.text.primary, Vec::new(), layer)
             }
             ButtonVariant::Destructive => {
-                let top_hi = gpui::Hsla {
-                    l: (tokens.control.destructive.l + 0.08).min(0.84),
-                    ..tokens.control.destructive
-                };
+                let top_hi = tokens.control.destructive_hover;
+                let fill = if self.selected || self.open { tokens.control.destructive_active } else { tokens.control.destructive };
                 let sh = if is_active {
                     vec![BoxShadow {
                         color: gpui::Hsla::from(rgba(0x00000018)),
@@ -274,7 +269,7 @@ impl RenderOnce for Button {
                 let layer = interactive_glass_layer(
                     corner_spec,
                     top_hi,
-                    tokens.control.destructive,
+                    fill,
                     top_hi,
                     tokens.control.destructive_hover,
                     gpui::black().opacity(0.14),
@@ -291,10 +286,8 @@ impl RenderOnce for Button {
         let disabled_fg = tokens.text.disabled;
         let footnote_sz = tokens.typography.footnote;
         let hint_color =
-            if matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive)
-                && is_active
-            {
-                tokens.text.on_accent.opacity(0.76)
+            if matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive) {
+                tokens.text.on_accent
             } else {
                 tokens.text.tertiary
             };
@@ -314,7 +307,7 @@ impl RenderOnce for Button {
             .gap(px(5.0))
             .text_color(fg)
             .text_size(font_sz)
-            .line_height(relative(1.0))
+            .line_height(relative(1.25))
             .font_weight(match self.variant {
                 ButtonVariant::Primary | ButtonVariant::Tinted | ButtonVariant::Destructive => {
                     FontWeight::MEDIUM
@@ -325,7 +318,7 @@ impl RenderOnce for Button {
             .when(!shadows.is_empty(), |s| s.shadow(shadows))
             // Keep GPUI hover/active reactivity engaged so the continuous canvas repaints on hover.
             .hover(|s| s)
-            .active(|s| s.opacity(0.88))
+            .active(|s| s.opacity(0.97))
             .focus_visible(move |s| apply_focus_ring(s, &tokens))
             .styles(move |st| st.disabled(move |d| d.opacity(0.38).text_color(disabled_fg)))
             .child(bg_layer)

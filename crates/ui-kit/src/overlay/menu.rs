@@ -155,14 +155,14 @@ impl RenderOnce for MenuList {
                     let base_fg = if item.disabled {
                         tokens.text.disabled
                     } else if item.destructive {
-                        tokens.control.destructive
+                        tokens.destructive_ink()
                     } else {
                         tokens.text.primary
                     };
                     let shortcut_fg = if item.disabled {
                         tokens.text.disabled
                     } else if item.destructive {
-                        tokens.control.destructive.opacity(0.75)
+                        tokens.destructive_ink()
                     } else {
                         tokens.text.tertiary
                     };

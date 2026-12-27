@@ -116,68 +116,30 @@ fn accent_swatches(
     accent: AccentColor,
     is_dark: bool,
 ) -> (Hsla, Hsla, Hsla, Hsla, Hsla, Hsla, Hsla) {
-    let base = match (accent, is_dark) {
-        (AccentColor::Blue, false) => c(0x007AFFFF),
-        (AccentColor::Blue, true) => c(0x0A84FFFF),
-        (AccentColor::Purple, false) => c(0x8944ABFF),
-        (AccentColor::Purple, true) => c(0xBF5AF2FF),
-        (AccentColor::Pink, false) => c(0xD83B8AFF),
-        (AccentColor::Pink, true) => c(0xFF375FFF),
-        (AccentColor::Red, false) => c(0xD93025FF),
-        (AccentColor::Red, true) => c(0xFF453AFF),
-        (AccentColor::Orange, false) => c(0xE06C00FF),
-        (AccentColor::Orange, true) => c(0xFF9F0AFF),
-        (AccentColor::Green, false) => c(0x248A3DFF),
-        (AccentColor::Green, true) => c(0x30D158FF),
-        (AccentColor::Graphite, false) => c(0x78787DFF),
-        (AccentColor::Graphite, true) => c(0x8E8E93FF),
+    // Saturated but calm fill colors with explicit contrast-safe hover and pressed states.
+    // Dark-mode tinted surfaces use brighter hue-matched ink, not the filled button color.
+    let (base, top_hi, hover, active, light_ink, dark_ink) = match accent {
+        AccentColor::Blue => (0x275BC5FF, 0x3065CDFF, 0x3065CDFF, 0x1C4AAEFF, 0x214FA9FF, 0x9BC0FFFF),
+        AccentColor::Purple => (0x7440B4FF, 0x824CC0FF, 0x824CC0FF, 0x61319CFF, 0x66359FFF, 0xD1B0FFFF),
+        AccentColor::Pink => (0xA92B69FF, 0xBA3776FF, 0xBA3776FF, 0x8D2055FF, 0x902459FF, 0xFFA6CEFF),
+        AccentColor::Red => (0xB72D30FF, 0xC23A3AFF, 0xC23A3AFF, 0x992326FF, 0x982629FF, 0xFFAAA8FF),
+        AccentColor::Orange => (0x9D490BFF, 0xAE530CFF, 0xAE530CFF, 0x803A08FF, 0x87400CFF, 0xFFC381FF),
+        AccentColor::Green => (0x1C7043FF, 0x257B4AFF, 0x257B4AFF, 0x155D35FF, 0x195F38FF, 0x91E3B3FF),
+        AccentColor::Graphite => (0x5A616DFF, 0x666E7AFF, 0x666E7AFF, 0x474E59FF, 0x4F5662FF, 0xC1C9D6FF),
     };
-    // Subtle macOS vertical button highlight (restrained +6% lightness, never glossy plastic)
-    let top_hi = Hsla {
-        l: (base.l + if is_dark { 0.06 } else { 0.07 }).min(0.82),
-        ..base
-    };
-    let hover = if is_dark {
-        Hsla {
-            l: (base.l + 0.05).min(0.82),
-            ..base
-        }
-    } else {
-        Hsla {
-            l: (base.l + 0.03).min(0.76),
-            ..base
-        }
-    };
-    let active = if is_dark {
-        Hsla {
-            l: (base.l - 0.08).max(0.18),
-            ..base
-        }
-    } else {
-        Hsla {
-            l: (base.l - 0.09).max(0.15),
-            ..base
-        }
-    };
-    // macOS Dark Mode selectedContentBackgroundColor is deeper/calmer for comfortable white-text legibility
-    let selection = if is_dark && matches!(accent, AccentColor::Blue) {
-        c(0x0059D6FF)
-    } else {
-        base
-    };
-    let sb_tint = base.opacity(if is_dark { 0.22 } else { 0.12 });
-    let sb_text = if is_dark {
-        Hsla {
-            l: (base.l + 0.14).min(0.88),
-            ..base
-        }
-    } else {
-        Hsla {
-            l: (base.l - 0.04).max(0.22),
-            ..base
-        }
-    };
+    let base = c(base);
+    let top_hi = c(top_hi);
+    let hover = c(hover);
+    let active = c(active);
+    let selection = base;
+    let sb_tint = if is_dark { c(dark_ink).opacity(0.13) } else { base.opacity(0.10) };
+    let sb_text = c(if is_dark { dark_ink } else { light_ink });
     (base, top_hi, hover, active, selection, sb_tint, sb_text)
+}
+
+/// Exact accent fill used by controls; picker swatches use this same source.
+pub fn accent_swatch(accent: AccentColor, mode: AppearanceMode) -> Hsla {
+    accent_swatches(accent, mode.is_dark()).0
 }
 
 fn c(hex_rgba: u32) -> Hsla {
@@ -198,7 +160,7 @@ fn light_palette(
     BorderTokens,
     TrafficLightTokens,
 ) {
-    // True achromatic Apple macOS Light neutral backdrop (zero blue-slate tint)
+    // Cool neutral backdrop, matching the opaque fallback.
     let (l0_backdrop, l0_sidebar_tint, l0_titlebar_tint) = if backdrop_translucent {
         if is_active {
             (c(0xEFEFEF28), c(0xECECEC40), c(0xF4F4F42E))
@@ -206,23 +168,23 @@ fn light_palette(
             (c(0xF0F0F09E), c(0xEEEEEEB8), c(0xF3F3F3B0))
         }
     } else if is_active {
-        (c(0xECECECFF), c(0xEAEAEAFF), c(0xF2F2F2FF))
+        (c(0xE9EDF2FF), c(0xE9EDF2FF), c(0xF4F6F9FF))
     } else {
-        (c(0xF3F3F3FF), c(0xF1F1F1FF), c(0xF5F5F5FF))
+        (c(0xEFF1F4FF), c(0xEFF1F4FF), c(0xF7F8FAFF))
     };
 
     let l2_alpha = if reduce_transparency {
         1.0
     } else {
-        0.54 + 0.42 * frost
+        0.80 + 0.18 * frost
     };
     let surface = SurfaceTokens {
         l0_backdrop,
         l0_sidebar_tint,
         l0_titlebar_tint,
-        // Pure Apple Light canvas (`#F6F6F6` under-page + crisp `#FFFFFF` grouped cards)
-        l1_content: c(0xF6F6F6FF),
-        l1_subtle: c(0xEFEFEFFF),
+        // Soft canvas and crisp neutral cards.
+        l1_content: c(0xF5F7FAFF),
+        l1_subtle: c(0xEDEFF3FF),
         l1_card: c(0xFFFFFFFF),
         l2_elevated: c(0xFFFFFFFF).opacity(l2_alpha),
         l2_inner_highlight: c(0xFFFFFFF0),
@@ -246,23 +208,23 @@ fn light_palette(
         modal_scrim: c(0x0000002E),
     };
 
-    // Official Apple macOS labelColor opacity ladder (85% / 50% / 26%)
+    // Readable primary and secondary ink, including on inactive windows.
     let text = TextTokens {
         primary: if is_active {
-            c(0x000000D9)
+            c(0x161B24F5)
         } else {
-            c(0x00000099)
+            c(0x161B24D9)
         },
         secondary: if is_active {
-            c(0x00000080)
+            c(0x161B24B8)
         } else {
-            c(0x00000060)
+            c(0x161B249E)
         },
-        tertiary: c(0x00000045),
+        tertiary: c(0x161B248C),
         disabled: c(0x00000038),
         on_accent: c(0xFFFFFFFF),
         titlebar: if is_active {
-            c(0x000000D9)
+            c(0x161B24F5)
         } else {
             c(0x0000005E)
         },
@@ -282,10 +244,10 @@ fn light_palette(
         )
     } else {
         (
-            c(0xDDDDDDFF),
-            c(0xE6E6E6FF),
-            c(0xD4D4D4FF),
-            c(0xC8C8C8FF),
+            c(0x626262FF),
+            c(0x686868FF),
+            c(0x686868FF),
+            c(0x545454FF),
             c(0x00000000),
         )
     };
@@ -308,7 +270,7 @@ fn light_palette(
         (
             c(0xDCDCDCFF),
             c(0x00000007),
-            c(0x000000D9),
+            c(0x161B24F5),
             c(0x00000010),
             c(0x000000B8),
         )
@@ -326,7 +288,7 @@ fn light_palette(
             (
                 c(0x0000000C),
                 c(0x00000012),
-                c(0x00000080),
+                c(0x161B24B8),
                 c(0x00000012),
             )
         };
@@ -367,18 +329,18 @@ fn light_palette(
         sidebar_selection_bg,
         sidebar_selection_text,
         focus_ring_color: if is_active {
-            acc_base.opacity(0.36)
+            acc_base.opacity(0.72)
         } else {
             c(0x00000000)
         },
         focus_ring_width: px(3.0),
         destructive: if is_active {
-            c(0xFF3B30FF)
+            c(0xB3292CFF)
         } else {
-            c(0xC99794FF)
+            c(0x804E4FFF)
         },
-        destructive_hover: c(0xE03126FF),
-        destructive_active: c(0xC4281FFF),
+        destructive_hover: c(0xBE3436FF),
+        destructive_active: c(0x962125FF),
         window_close_hover: c(0xC42B1CFF),
         window_close_active: c(0xA62216FF),
     };
@@ -410,7 +372,7 @@ fn light_palette(
     let platter_alpha = if reduce_transparency {
         1.0
     } else {
-        0.42 + 0.54 * frost
+        0.80 + 0.18 * frost
     };
     let sidebar_alpha = if reduce_transparency || !backdrop_translucent {
         1.0
@@ -447,7 +409,7 @@ fn light_palette(
                 inset: false,
             },
         ],
-        floating_sidebar_bg: c(0xF6F6F6FF).opacity(sidebar_alpha),
+        floating_sidebar_bg: c(0xF5F7FAFF).opacity(sidebar_alpha),
         floating_sidebar_shadow: vec![
             BoxShadow {
                 color: c(0x0000000E),
@@ -500,7 +462,7 @@ fn dark_palette(
     BorderTokens,
     TrafficLightTokens,
 ) {
-    // True achromatic Apple macOS Dark neutral carbon charcoal (zero blue-slate tint!)
+    // Cool charcoal backdrop for layered depth.
     let (l0_backdrop, l0_sidebar_tint, l0_titlebar_tint) = if backdrop_translucent {
         if is_active {
             (c(0x1E1E1E36), c(0x22222252), c(0x2020203D))
@@ -508,25 +470,25 @@ fn dark_palette(
             (c(0x242424BA), c(0x262626CC), c(0x252525C4))
         }
     } else if is_active {
-        (c(0x222222FF), c(0x252525FF), c(0x202020FF))
+        (c(0x22252AFF), c(0x262A31FF), c(0x202329FF))
     } else {
-        (c(0x282828FF), c(0x2A2A2AFF), c(0x272727FF))
+        (c(0x292C32FF), c(0x2C3037FF), c(0x272B31FF))
     };
 
     let l2_alpha = if reduce_transparency {
         1.0
     } else {
-        0.56 + 0.40 * frost
+        0.82 + 0.16 * frost
     };
     let surface = SurfaceTokens {
         l0_backdrop,
         l0_sidebar_tint,
         l0_titlebar_tint,
-        // Authentic macOS Dark Mode neutral carbon (#1E1E1E canvas + #282828 grouped cards)
-        l1_content: c(0x1E1E1EFF),
-        l1_subtle: c(0x252525FF),
-        l1_card: c(0x282828FF),
-        l2_elevated: c(0x2C2C2CFF).opacity(l2_alpha),
+        // Distinct canvas, cards and elevated surfaces.
+        l1_content: c(0x1C1F24FF),
+        l1_subtle: c(0x252930FF),
+        l1_card: c(0x292D34FF),
+        l2_elevated: c(0x30353DFF).opacity(l2_alpha),
         l2_inner_highlight: c(0xFFFFFF38),
         l2_outer_hairline: c(0x000000A6),
         l2_shadow: vec![
@@ -538,7 +500,7 @@ fn dark_palette(
                 inset: false,
             },
             BoxShadow {
-                color: c(0x00000080),
+                color: c(0x161B24B8),
                 offset: point(px(0.0), px(14.0)),
                 blur_radius: px(36.0),
                 spread_radius: px(-4.0),
@@ -548,23 +510,23 @@ fn dark_palette(
         modal_scrim: c(0x0000005C),
     };
 
-    // Official Apple macOS Dark labelColor opacity ladder (85% / 55% / 26%)
+    // Readable primary and secondary ink in dark mode.
     let text = TextTokens {
         primary: if is_active {
-            c(0xFFFFFFD9)
+            c(0xF8FAFFF5)
         } else {
-            c(0xFFFFFF99)
+            c(0xF8FAFFD9)
         },
         secondary: if is_active {
-            c(0xFFFFFF8C)
+            c(0xF8FAFFB8)
         } else {
-            c(0xFFFFFF60)
+            c(0xF8FAFF9E)
         },
-        tertiary: c(0xFFFFFF45),
+        tertiary: c(0xF8FAFF8C),
         disabled: c(0xFFFFFF38),
         on_accent: c(0xFFFFFFFF),
         titlebar: if is_active {
-            c(0xFFFFFFD9)
+            c(0xF8FAFFF5)
         } else {
             c(0xFFFFFF5E)
         },
@@ -609,7 +571,7 @@ fn dark_palette(
         (
             c(0x464646FF),
             c(0xFFFFFF08),
-            c(0xFFFFFFD9),
+            c(0xF8FAFFF5),
             c(0xFFFFFF16),
             c(0xFFFFFFB8),
         )
@@ -627,7 +589,7 @@ fn dark_palette(
             (
                 c(0xFFFFFF14),
                 c(0xFFFFFF1C),
-                c(0xFFFFFF8C),
+                c(0xF8FAFFB8),
                 c(0xFFFFFF12),
             )
         };
@@ -669,18 +631,18 @@ fn dark_palette(
         sidebar_selection_bg,
         sidebar_selection_text,
         focus_ring_color: if is_active {
-            acc_base.opacity(0.42)
+            acc_sb_text.opacity(0.80)
         } else {
             c(0x00000000)
         },
         focus_ring_width: px(3.0),
         destructive: if is_active {
-            c(0xFF453AFF)
+            c(0xB3292CFF)
         } else {
-            c(0x8C5350FF)
+            c(0x804E4FFF)
         },
-        destructive_hover: c(0xFF5D53FF),
-        destructive_active: c(0xDF382EFF),
+        destructive_hover: c(0xBE3436FF),
+        destructive_active: c(0x962125FF),
         window_close_hover: c(0xC42B1CFF),
         window_close_active: c(0xA62216FF),
     };
@@ -712,7 +674,7 @@ fn dark_palette(
     let platter_alpha = if reduce_transparency {
         1.0
     } else {
-        0.22 + 0.68 * frost
+        0.78 + 0.20 * frost
     };
     let sidebar_alpha = if reduce_transparency || !backdrop_translucent {
         1.0
@@ -725,8 +687,8 @@ fn dark_palette(
         1.0 - 0.32 * frost
     };
     let glass = GlassTokens {
-        platter_bg: c(0x383838FF).opacity(platter_alpha),
-        platter_hover_bg: c(0x4A4A4AFF).opacity((platter_alpha + 0.14).min(1.0)),
+        platter_bg: c(0x373C46FF).opacity(platter_alpha),
+        platter_hover_bg: c(0x474E59FF).opacity((platter_alpha + 0.14).min(1.0)),
         platter_outer_rim: c(0x0000007A),
         platter_specular_rim: c(0xFFFFFF4D).opacity(0.32 * specular_scale),
         platter_specular_fade: c(0xFFFFFF12).opacity(0.08 * specular_scale),
@@ -748,7 +710,7 @@ fn dark_palette(
                 inset: false,
             },
         ],
-        floating_sidebar_bg: c(0x282828FF).opacity(sidebar_alpha),
+        floating_sidebar_bg: c(0x292D34FF).opacity(sidebar_alpha),
         floating_sidebar_shadow: vec![
             BoxShadow {
                 color: c(0x00000040),
@@ -768,7 +730,7 @@ fn dark_palette(
         thumb_bg: c(0xF5F5F5FF),
         thumb_active_bg: c(0xFFFFFFFF),
         thumb_outer_rim: c(0x00000052),
-        thumb_specular_rim: c(0xFFFFFFD9),
+        thumb_specular_rim: c(0xF8FAFFF5),
         thumb_shadow: vec![BoxShadow {
             color: c(0x00000052),
             offset: point(px(0.0), px(1.0)),
@@ -791,15 +753,48 @@ fn dark_palette(
 mod tests {
     use super::*;
 
+    fn contrast(foreground: Hsla, background: Hsla) -> f32 {
+        fn luminance(c: gpui::Rgba) -> f32 {
+            let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+        }
+        let bg = gpui::Rgba::from(background);
+        let fg = bg.blend(gpui::Rgba::from(foreground));
+        let (a, b) = (luminance(fg), luminance(bg));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn readable_palette_across_every_accent_appearance_and_window_state() {
+        for mode in [AppearanceMode::Light, AppearanceMode::Dark] {
+            for accent in AccentColor::ALL.iter().copied() {
+                for activity in [WindowActivity::Active, WindowActivity::Inactive] {
+                    let t = resolve_tokens_full(DesignLanguage::Macos27LiquidGlass, accent, mode, activity, false, 0.45, false, false);
+                    for fill in [t.control.accent, t.control.accent_hi, t.control.accent_hover, t.control.accent_active,
+                                 t.control.destructive, t.control.destructive_hover, t.control.destructive_active] {
+                        assert!(contrast(t.text.on_accent, fill) >= 4.5, "{mode:?} {accent:?} {activity:?} {fill:?}");
+                    }
+                    for surface in [t.surface.l1_content, t.surface.l1_card] {
+                        assert!(contrast(t.text.primary, surface) >= 4.5);
+                        assert!(contrast(t.text.secondary, surface) >= 4.5);
+                    }
+                    assert!(contrast(t.control.selection_text, t.control.selection_bg) >= 4.5);
+                    let sidebar_bg = t.surface.l1_content.blend(t.control.sidebar_selection_bg);
+                    assert!(contrast(t.control.sidebar_selection_text, sidebar_bg) >= 4.5, "{mode:?} {accent:?} {activity:?} sidebar");
+                }
+            }
+        }
+    }
+
     #[test]
     fn inactive_state_desaturates_accent_and_selection() {
         let active = resolve_tokens(AppearanceMode::Light, WindowActivity::Active, true, false);
         let inactive = resolve_tokens(AppearanceMode::Light, WindowActivity::Inactive, true, false);
 
-        assert!(active.control.accent.s > 0.7);
+        assert!(active.control.accent.s > 0.5);
         assert!(inactive.control.accent.s < 0.15);
 
-        assert!(active.control.selection_bg.s > 0.7);
+        assert!(active.control.selection_bg.s > 0.5);
         assert!(inactive.control.selection_bg.s < 0.15);
 
         assert!(inactive.text.titlebar.a < active.text.titlebar.a);

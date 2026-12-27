@@ -136,23 +136,7 @@ fn tag_label(tag: FinderTagColor) -> &'static str {
 }
 
 fn accent_swatch_color(accent: AccentColor, is_dark: bool) -> Hsla {
-    let hex = match (accent, is_dark) {
-        (AccentColor::Blue, false) => 0x007AFFFF,
-        (AccentColor::Blue, true) => 0x0A84FFFF,
-        (AccentColor::Purple, false) => 0x8944ABFF,
-        (AccentColor::Purple, true) => 0xBF5AF2FF,
-        (AccentColor::Pink, false) => 0xD83B8AFF,
-        (AccentColor::Pink, true) => 0xFF375FFF,
-        (AccentColor::Red, false) => 0xD93025FF,
-        (AccentColor::Red, true) => 0xFF453AFF,
-        (AccentColor::Orange, false) => 0xE06C00FF,
-        (AccentColor::Orange, true) => 0xFF9F0AFF,
-        (AccentColor::Green, false) => 0x248A3DFF,
-        (AccentColor::Green, true) => 0x30D158FF,
-        (AccentColor::Graphite, false) => 0x78787DFF,
-        (AccentColor::Graphite, true) => 0x8E8E93FF,
-    };
-    Hsla::from(rgba(hex))
+    ui_theme::accent_swatch(accent, if is_dark { AppearanceMode::Dark } else { AppearanceMode::Light })
 }
 
 fn drag_spacer() -> gpui::Div {

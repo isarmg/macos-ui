@@ -26,7 +26,7 @@ pub use metrics::{
     ControlSize, RadiusScale, SpacingScale, TextScale, TextStyle, TextStyleSpec, TypographyScale,
 };
 pub use motion::{MotionCurve, MotionTokens};
-pub use palette::resolve_tokens;
+pub use palette::{accent_swatch, resolve_tokens};
 pub use pixel_grid::PhysicalPixelGrid;
 pub use state::{ActiveThemeExt, ThemeState};
 pub use tokens::{
