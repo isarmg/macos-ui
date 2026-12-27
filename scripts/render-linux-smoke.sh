@@ -128,6 +128,11 @@ capture demo "Focus Desk" focus-desk-long-content-compact light 1.0 960 620 --co
 capture gallery "macOS HIG Gallery" capsule-audit-light-100 light 1.0 960 620 --capsule-audit
 capture gallery "macOS HIG Gallery" capsule-audit-light-150 light 1.5 1440 930 --capsule-audit
 
+capture gallery "macOS HIG Gallery" capsule-audit-md-xl-light-100 light 1.0 960 620 --capsule-audit --audit-large-sizes
+capture gallery "macOS HIG Gallery" capsule-audit-md-xl-large-dark-150 dark 1.5 1440 930 --capsule-audit --audit-large-sizes --audit-text=large
+capture gallery "macOS HIG Gallery" capsule-audit-compact-dark-100 dark 1.0 960 620 --capsule-audit --audit-text=compact
+capture gallery "macOS HIG Gallery" capsule-audit-md-xl-comfortable-light-100 light 1.0 960 620 --capsule-audit --audit-large-sizes --audit-text=comfortable
+
 # Confirm that high DPI was actually applied by GPUI, not merely requested or
 # post-processed in ImageMagick. The same logical launch size yields 1.5x pixels.
 for prefix in gallery focus-desk; do

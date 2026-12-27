@@ -18,7 +18,7 @@ public static class NativeWindow {
 }
 "@
 
-function Capture-App([string]$Binary, [string]$Theme, [string]$Label, [string]$Extra = "") {
+function Capture-App([string]$Binary, [string]$Theme, [string]$Label, [string[]]$Extra = @()) {
     $env:MACOS_UI_CAPSULE_AUDIT = if ($Label -like "capsule-audit*") { "1" } else { "0" }
     $startArgs = @("--appearance=$Theme", "--compare-window")
     if ($Extra) { $startArgs += $Extra }
@@ -72,7 +72,9 @@ function Capture-App([string]$Binary, [string]$Theme, [string]$Label, [string]$E
 try {
     Capture-App "gallery" "light" "gallery-windows-light"
     Capture-App "demo" "dark" "focus-desk-windows-dark"
-    Capture-App "gallery" "light" "capsule-audit-windows" "--capsule-audit"
+    Capture-App "gallery" "light" "capsule-audit-windows" @("--capsule-audit")
+    Capture-App "gallery" "light" "capsule-audit-md-xl-windows" @("--capsule-audit", "--audit-large-sizes")
+    Capture-App "gallery" "dark" "capsule-audit-md-xl-large-dark-windows" @("--capsule-audit", "--audit-large-sizes", "--audit-text=large")
 } catch {
     Write-Output $_.Exception.Message
     exit 1

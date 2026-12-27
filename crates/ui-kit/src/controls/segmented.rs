@@ -130,7 +130,8 @@ impl RenderOnce for SegmentedControl {
             let tab_id = ElementId::Name(format!("{}-seg-{}", self.id, idx).into());
             let audit = super::capsule_audit_box(format!("segment-{}-{}", self.id, idx), item.label.clone());
 
-            let fg = if is_selected { item_tokens.text.primary } else { item_tokens.text.secondary };
+            let fg = if item.disabled { item_tokens.text.disabled }
+                else if is_selected { item_tokens.text.primary } else { item_tokens.text.secondary };
             let label = super::capsule_label::centered_label(item.label.clone(), metrics, fg, window, cx);
             let mut tab = gpui_base::Tab::new(tab_id)
                 .selected(is_selected)
@@ -148,14 +149,9 @@ impl RenderOnce for SegmentedControl {
                 .font(super::capsule_label::label_font(metrics, cx))
                 .text_size(font_sz)
                 .line_height(metrics.line_height)
-                .when(is_selected, |s| {
-                    s.text_color(item_tokens.text.primary)
-                        .shadow(thumb_shadow.clone())
-                })
-                .when(!is_selected, |s| {
-                    s.text_color(item_tokens.text.secondary)
-                        .hover(move |h| h.text_color(item_tokens.text.primary))
-                })
+                .text_color(fg)
+                .when(is_selected && !item.disabled, |s| s.shadow(thumb_shadow.clone()))
+                .when(!is_selected && !item.disabled, |s| s.hover(move |h| h.text_color(item_tokens.text.primary)))
                 .focus_visible(move |s| apply_focus_ring(s, &item_tokens))
                 .child(if is_selected {
                     liquid_glass_layer(
@@ -186,7 +182,7 @@ impl RenderOnce for SegmentedControl {
                 });
             }
 
-            let seg_el = if is_selected && !is_reduced {
+            let seg_el = if is_selected && !item.disabled && !is_reduced {
                 let anim_id = ElementId::Name(format!("{}-thumb-anim-{}", self.id, idx).into());
                 div()
                     .h_full()
