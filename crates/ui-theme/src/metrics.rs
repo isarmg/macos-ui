@@ -153,6 +153,14 @@ impl CapsuleMetrics {
             + grid.snap_ceil(overhang.max(px(0.0)))
     }
 
+    /// Text-bearing capsules remain visibly oblong even for a single short
+    /// glyph. This is a horizontal-only visual floor; the height, type and
+    /// true-curve safety envelope are unchanged. Icon-only buttons retain
+    /// their square/circular minimum.
+    pub fn minimum_width(self, has_text: bool, grid: PhysicalPixelGrid) -> Pixels {
+        if has_text { grid.snap_even_ceil(self.height * 1.5) } else { self.height }
+    }
+
     /// Text/icon group width uses an even physical-pixel envelope so both
     /// sides have identical room; never rounds down and clips a glyph.
     pub fn label_width(self, advance: Pixels, grid: PhysicalPixelGrid) -> Pixels {
@@ -462,6 +470,10 @@ mod tests {
                     assert_eq!(phys(m.height) % 2, 0);
                     assert_eq!(phys(m.line_height) % 2, 0);
                     assert!(m.line_height < m.height);
+                    let min_text=m.minimum_width(true,grid);
+                    assert!(min_text>=m.height*1.5);
+                    assert_eq!(phys(min_text)%2,0);
+                    assert_eq!(m.minimum_width(false,grid),m.height);
                     assert!(m.label_width(px(21.3),grid) >= px(21.3));
                     let inset = grid.snap(px(2.0));
                     assert_eq!(phys(m.enclosing_track_height(inset)), phys(m.height) + 2 * phys(inset));

@@ -134,8 +134,10 @@ def measure(folder: Path, strict: bool):
                     Link = max(inks) if bright else min(inks)
                     contrast = (max(Lbg,Link)+0.05)/(min(Lbg,Link)+0.05)
             min_clearance = min(distances) if distances else None
-            all_rows.append([png.stem,key,text,scale,x,y,w,h,W,H,x0,y0,x1,y1,dx,dy,contrast,min_clearance])
+            all_rows.append([png.stem,key,text,scale,x,y,w,h,W,H,x0,y0,x1,y1,dx,dy,contrast,min_clearance,W/H if H else None])
             if strict and (group or key in ("button-audit-icon","popup-audit-popup","button-audit-normal","button-audit-disabled","segment-audit-paired-0","segment-audit-paired-1","segment-audit-paired-2")):
+                if W < 2*math.ceil(1.5*H/2):
+                    violations.append(f"{png.stem} {key}: text capsule too round ({W}x{H}), expected >=1.5:1 even width")
                 if min_clearance is None or min_clearance < 2.0:
                     violations.append(f"{png.stem} {key}: min ink-center to actual continuous contour {min_clearance}; expected >=2 physical px")
             if key in ("button-audit-normal","button-audit-disabled","segment-audit-paired-0","segment-audit-paired-1","segment-audit-paired-2","button-audit-icon","popup-audit-popup"):
@@ -172,7 +174,7 @@ def measure(folder: Path, strict: bool):
         violations.append(f"{folder}: no capsule audit PNGs")
     with (folder/"capsule-measurements.csv").open("w",newline="",encoding="utf-8") as out:
         writer=csv.writer(out)
-        writer.writerow(["image","control","label","device_scale","x_logical","y_logical","width_logical","height_logical","width_physical","height_physical","ink_left","ink_top","ink_right","ink_bottom","ink_dx_physical","ink_dy_physical","raster_contrast_estimate","min_ink_center_to_actual_contour_physical"])
+        writer.writerow(["image","control","label","device_scale","x_logical","y_logical","width_logical","height_logical","width_physical","height_physical","ink_left","ink_top","ink_right","ink_bottom","ink_dx_physical","ink_dy_physical","raster_contrast_estimate","min_ink_center_to_actual_contour_physical","width_height_ratio"])
         writer.writerows(all_rows)
     if violations:
         for violation in violations: print("AUDIT:",violation)

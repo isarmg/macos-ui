@@ -93,7 +93,7 @@ impl RenderOnce for TokenField {
                 let mut chip = div()
                     .relative()
                     .h(chip_h)
-                    .min_w(chip_h)
+                    .min_w(metrics.minimum_width(!tok.trim().is_empty(),grid))
                     .px(h_pad)
                     .rounded(RadiusScale::capsule(chip_h))
                     .flex()

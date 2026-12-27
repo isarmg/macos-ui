@@ -195,7 +195,7 @@ impl RenderOnce for Badge {
         div()
             .relative()
             .h(metrics.height)
-            .min_w(metrics.height)
+            .min_w(metrics.minimum_width(self.capsule && !self.label.trim().is_empty(),grid))
             .px(h_pad)
             .rounded(radius)
             .flex()

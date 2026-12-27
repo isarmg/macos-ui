@@ -357,7 +357,7 @@ impl RenderOnce for Button {
             .accessibility_label(self.label.clone())
             .relative()
             .h(height)
-            .min_w(height)
+            .min_w(metrics.minimum_width(!self.label.trim().is_empty() || self.shortcut_hint.is_some(),grid))
             .px(h_pad)
             .rounded(radius)
             .flex()

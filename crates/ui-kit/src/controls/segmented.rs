@@ -139,7 +139,7 @@ impl RenderOnce for SegmentedControl {
                 .accessibility_label(item.label.clone())
                 .relative()
                 .h(metrics.height)
-                .min_w(metrics.height)
+                .min_w(metrics.minimum_width(!item.label.trim().is_empty(),grid))
                 .px(h_pad)
                 .rounded(thumb_radius)
                 .flex()
