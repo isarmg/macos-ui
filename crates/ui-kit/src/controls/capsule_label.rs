@@ -131,7 +131,7 @@ pub(crate) fn centered_label_layout(
         let clip = (-(start+ink_min_x)).max(start+ink_max_x-f32::from(width)).max(0.0);
         (px(half),px(clip))
     } else { (px(0.0),px(0.0)) };
-    let padding = if pure_ideographs {
+    let mut padding = if pure_ideographs {
         // All platforms reserve a full nominal em, 10% common fallback
         // metric tolerance and one physical pixel for the optical snap. Only a genuinely larger
         // native outline can grow that conservative common envelope.
@@ -145,6 +145,14 @@ pub(crate) fn centered_label_layout(
         }
         metrics.padding_for_ink(half,extra,grid)
     } else { metrics.padding_for_ink(half_ink, overhang, grid) };
+    // A deliberately tiny caller height with an unusually tall bundled
+    // accent/descender pair has very little vertical ink room. Preserve
+    // external height and 3:5 type; reserve one additional device pixel
+    // at each end for the worst concentric shoulder (not just buttons).
+    if !pure_ideographs && metrics.nominal_height<px(20.0)
+        && ink_max_y-ink_min_y>f32::from(metrics.text_size)*1.05 {
+        padding+=grid.hairline();
+    }
     let label = div().relative().min_w_0().max_w_full().w(width).h(metrics.line_height)
         .flex().items_center().justify_center()
         .child(div().relative().min_w_0().max_w_full().w_full()
