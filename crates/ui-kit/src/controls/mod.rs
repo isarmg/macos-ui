@@ -57,7 +57,7 @@ fn sync_input_focus(
 
 /// Opt-in geometry probe for real component audit mode. The absolute canvas
 /// participates in painting only, never modifies the control layout/hit area.
-fn capsule_audit_box(id: String, label: gpui::SharedString) -> Option<gpui::AnyElement> {
+fn capsule_audit_box(id: String, label: gpui::SharedString, spec: ui_theme::ContinuousCornerSpec) -> Option<gpui::AnyElement> {
     use gpui::{IntoElement, Styled, canvas};
     if std::env::var("MACOS_UI_CAPSULE_AUDIT").as_deref() != Ok("1") { return None; }
     Some(canvas(|_, _, _| (), move |bounds, (), window, _| {
@@ -66,5 +66,17 @@ fn capsule_audit_box(id: String, label: gpui::SharedString) -> Option<gpui::AnyE
             f32::from(bounds.origin.x), f32::from(bounds.origin.y),
             f32::from(bounds.size.width), f32::from(bounds.size.height),
             window.scale_factor());
+        if spec.is_capsule {
+            // This is the same contour spec consumed by the real GPU layer.
+            // The sampled capsule comb describes the virtual parent; apply
+            // the same normal offset as the paint path before measuring.
+            let off = f32::from(spec.parent_inset + spec.normal_offset);
+            let points = spec.sample_top_right_curvature_comb(bounds, 48).into_iter().map(|(p,n,_)| {
+                let x = f32::from(p.x-bounds.origin.x) + off*n.0;
+                let y = f32::from(p.y-bounds.origin.y) + off*n.1;
+                format!("{x:.4},{y:.4}")
+            }).collect::<Vec<_>>().join(";");
+            eprintln!("CAPSULE_EDGE\t{}\t{}", id,points);
+        }
     }).absolute().inset_0().into_any_element())
 }

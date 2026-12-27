@@ -4,12 +4,13 @@ use ui_kit::{Badge, Button, PopUpButton, PopUpOption, SegmentItem, SegmentedCont
 use ui_platform::PlatformContext;
 use ui_theme::{ActiveThemeExt, AppearanceMode, ControlSize, TextScale, ThemeState};
 
-pub struct CapsuleAudit { large_sizes: bool, text_scale: TextScale }
+pub struct CapsuleAudit { large_sizes: bool, text_scale: TextScale, short_labels: bool }
 impl CapsuleAudit {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mode = AppearanceMode::from_launch_args(std::env::args())
             .unwrap_or_else(|| AppearanceMode::from_gpui(window.appearance()));
         let args: Vec<String> = std::env::args().collect();
+        let short_labels = args.iter().any(|a| a == "--audit-short");
         let large_sizes = args.iter().any(|a| a == "--audit-large-sizes");
         let text_scale = if args.iter().any(|a| a == "--audit-text=large") { TextScale::Large }
             else if args.iter().any(|a| a == "--audit-text=compact") { TextScale::Compact }
@@ -19,7 +20,7 @@ impl CapsuleAudit {
             theme.set_appearance(mode, false, cx);
             theme.set_text_scale(text_scale, cx);
         });
-        Self { large_sizes, text_scale }
+        Self { large_sizes, text_scale, short_labels }
     }
 }
 
@@ -46,8 +47,9 @@ impl Render for CapsuleAudit {
             heading = heading.child(cell(div().text_size(px(11.0)).child(label)));
         }
         root = root.child(heading);
+        let labels = if self.short_labels { ["A","中","Ág"] } else { ["Ag9","中文","123"] };
         for (size_label, size) in sizes {
-            for (idx,label) in ["Ag9","中文","123"].into_iter().enumerate() {
+            for (idx,label) in labels.into_iter().enumerate() {
                 let prefix = format!("{size_label}-{idx}");
                 let mk = |variant| format!("audit-{prefix}-{variant}");
                 let mut row = div().flex().flex_row().items_center()

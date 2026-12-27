@@ -75,6 +75,8 @@ try {
     Capture-App "gallery" "light" "capsule-audit-windows" @("--capsule-audit")
     Capture-App "gallery" "light" "capsule-audit-md-xl-windows" @("--capsule-audit", "--audit-large-sizes")
     Capture-App "gallery" "dark" "capsule-audit-md-xl-large-dark-windows" @("--capsule-audit", "--audit-large-sizes", "--audit-text=large")
+    Capture-App "gallery" "light" "capsule-audit-short-windows" @("--capsule-audit", "--audit-short")
+    Capture-App "gallery" "light" "capsule-audit-md-xl-short-windows" @("--capsule-audit", "--audit-short", "--audit-large-sizes")
 } catch {
     Write-Output $_.Exception.Message
     exit 1

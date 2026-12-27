@@ -789,6 +789,32 @@ fn resolve_true_g4_capsule(
     Some((beta, r_tip, sb_x, safe_offset, pi))
 }
 
+/// Conservative horizontal inset for a centered content envelope with a
+/// specified **normal** clearance from a real continuous capsule end. The
+/// round nose is the highest-curvature part of the G⁴ path; its circular
+/// continuation is inward of the gentler transition. Use the full 40° nose
+/// (smallest tip radius), including the nested track's normal offset. Narrow
+/// capsules reduce beta and therefore only increase available clearance.
+pub fn capsule_end_padding(height: Pixels, half_content: Pixels, clearance: Pixels, parent_inset: Pixels) -> Pixels {
+    let h = f32::from(height).max(0.0) as f64;
+    let y = f32::from(half_content).max(0.0) as f64;
+    let c = f32::from(clearance).max(0.0) as f64;
+    let pi = f32::from(parent_inset).max(0.0) as f64;
+    let beta = CAPSULE_G4_BETA_DEG.to_radians();
+    let (_, iy) = integrate_cos_sin(0.0, 1.0, beta);
+    let r = (h * 0.5 + pi) / (2.0 * beta * iy + beta.cos()) - pi;
+    // On the inward offset circle, x = R - sqrt((R-c)^2-y^2).
+    // If unusually tall content reaches above that circle, the safe
+    // conservative fallback is the full half-height plus clearance.
+    let inside_r = (r-c).max(0.0);
+    let pad = if y < inside_r {
+        r - (inside_r*inside_r-y*y).sqrt()
+    } else {
+        h*0.5 + c
+    };
+    px(pad.max(c) as f32)
+}
+
 /// Traces a closed single-sided G⁴ capsule (`0° → β` quintic G⁴ + `β → 90°` smooth nose cap)
 /// with exact inward normal offset `t`, preserving zero flat vertical walls at every height.
 fn trace_true_g4_capsule(

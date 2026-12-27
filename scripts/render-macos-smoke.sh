@@ -79,3 +79,5 @@ capture demo dark focus-desk-macos-dark
 capture gallery light capsule-audit-macos --capsule-audit
 capture gallery light capsule-audit-md-xl-macos --capsule-audit --audit-large-sizes
 capture gallery dark capsule-audit-md-xl-large-dark-macos --capsule-audit --audit-large-sizes --audit-text=large
+capture gallery light capsule-audit-short-macos --capsule-audit --audit-short
+capture gallery light capsule-audit-md-xl-short-macos --capsule-audit --audit-short --audit-large-sizes

@@ -87,14 +87,14 @@ impl RenderOnce for TokenField {
                 let rm_handler = self.on_remove.clone();
                 let rm_id = ElementId::Name(format!("{}-rm-{}", self.id, idx).into());
 
-                let audit = super::capsule_audit_box(format!("chip-{}-{}", self.id, idx), tok.clone());
-                let label = super::capsule_label::centered_label(tok.clone(), metrics, chip_fg, window, cx);
+                let (label, h_pad) = super::capsule_label::centered_label_layout(tok.clone(), metrics, chip_fg, window, cx);
                 let chip_spec = theme.capsule_corner(chip_h);
+                let audit = super::capsule_audit_box(format!("chip-{}-{}", self.id, idx), tok.clone(), chip_spec);
                 let mut chip = div()
                     .relative()
                     .h(chip_h)
                     .min_w(chip_h)
-                    .px(metrics.padding)
+                    .px(h_pad)
                     .rounded(RadiusScale::capsule(chip_h))
                     .flex()
                     .flex_row()

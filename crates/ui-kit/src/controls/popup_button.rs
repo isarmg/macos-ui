@@ -161,14 +161,14 @@ impl RenderOnce for PopUpButton {
         let hov_bot = hov_top.opacity((hov_top.a * 0.92).max(0.25));
 
         let trigger_id = ElementId::Name(format!("{}-trigger", self.id).into());
-        let audit = super::capsule_audit_box(format!("popup-{}", self.id), selected_label.clone());
-        let label = super::capsule_label::centered_label(selected_label.clone(), metrics, tokens.text.primary, window, cx);
+        let audit = super::capsule_audit_box(format!("popup-{}", self.id), selected_label.clone(), spec);
+        let (label, h_pad) = super::capsule_label::centered_label_layout(selected_label.clone(), metrics, tokens.text.primary, window, cx);
         let trigger = gpui_base::Button::new(trigger_id)
             .accessibility_label(selected_label.clone())
             .relative()
             .h(height)
             .min_w(height)
-            .px(metrics.padding)
+            .px(h_pad)
             .rounded(radius)
             .shadow(tokens.glass.platter_shadow.clone())
             .when_some(self.min_width, |el, w| el.min_w(w))

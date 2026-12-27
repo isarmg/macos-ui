@@ -21,6 +21,18 @@ pub(crate) fn centered_label(
     window: &mut Window,
     cx: &App,
 ) -> Div {
+    centered_label_layout(text, metrics, fg, window, cx).0
+}
+
+/// Return the native label and the end clearance required by its optical
+/// envelope. Ordinary text uses the same nominal em/icon safety envelope.
+pub(crate) fn centered_label_layout(
+    text: SharedString,
+    metrics: CapsuleMetrics,
+    fg: Hsla,
+    window: &mut Window,
+    cx: &App,
+) -> (Div, gpui::Pixels) {
     let grid = PhysicalPixelGrid::from_window(window);
     let font = label_font(metrics, cx);
     // A control is one line. Replace line breaks without losing the original
@@ -89,9 +101,18 @@ pub(crate) fn centered_label(
             f32::from(dx), f32::from(dy),
             f32::from(line.ascent), f32::from(line.descent));
     }
-    div().relative().min_w_0().max_w_full().w(width).h(metrics.line_height)
+    let (half_ink, overhang) = if ink_min_x.is_finite() && ink_min_y.is_finite() {
+        let baseline = f32::from(line.ascent-line.descent)*0.5 + f32::from(dy);
+        let half = (baseline-ink_min_y).abs().max((baseline-ink_max_y).abs());
+        let start = (f32::from(width)-f32::from(line.width()))*0.5+f32::from(dx);
+        let clip = (-(start+ink_min_x)).max(start+ink_max_x-f32::from(width)).max(0.0);
+        (px(half),px(clip))
+    } else { (px(0.0),px(0.0)) };
+    let padding = metrics.padding_for_ink(half_ink, overhang, grid);
+    let label = div().relative().min_w_0().max_w_full().w(width).h(metrics.line_height)
         .flex().items_center().justify_center()
         .child(div().relative().min_w_0().max_w_full().w_full()
             .left(dx).top(dy).font(font).text_size(metrics.text_size)
-            .line_height(metrics.line_height).text_center().truncate().child(text))
+            .line_height(metrics.line_height).text_center().truncate().child(text));
+    (label,padding)
 }

@@ -13,7 +13,7 @@
 //!   - Grouped L1 Card: `10pt` G⁴; Checkbox `14×14pt`: `3.5pt` G⁴.
 
 use gpui::{FontWeight, Pixels, px};
-use crate::PhysicalPixelGrid;
+use crate::{PhysicalPixelGrid, continuous_corner::capsule_end_padding};
 
 /// Apple App Icon squircle ratio (`R ≈ 0.2237 × S`, e.g. ~229px on a 1024px icon).
 pub const APPLE_APP_ICON_RADIUS_RATIO: f32 = 0.2237;
@@ -116,9 +116,15 @@ impl CapsuleMetrics {
     pub fn resolve(size: ControlSize, text_scale: TextScale, grid: PhysicalPixelGrid) -> Self {
         let text_size = size.scaled_font_size(text_scale);
         let line_height = TypographyScale::for_scale(text_scale).spec(size.text_style()).line_height;
+        let height = grid.snap_even(size.scaled_height(text_scale));
+        let icon_size = grid.snap_even(px(if size == ControlSize::Xs { 12.0 } else { 14.0 }));
+        // Treat the glyph em and an icon box conservatively as centered
+        // content, not as a rectangle that must avoid the entire end cap.
+        let half_content = text_size.max(icon_size) * 0.5;
+        let padding = Self::safe_end_padding(height, half_content, grid);
         Self {
-            height: grid.snap_even(size.scaled_height(text_scale)),
-            padding: grid.snap(size.scaled_horizontal_padding(text_scale)),
+            height,
+            padding,
             gap: grid.snap(px(5.0)),
             text_size,
             line_height: grid.snap_even(line_height),
@@ -126,8 +132,25 @@ impl CapsuleMetrics {
             // every capsule state. Selection/importance is expressed in
             // color and surface, not a different font advance.
             weight: FontWeight::NORMAL,
-            icon_size: grid.snap_even(px(if size == ControlSize::Xs { 12.0 } else { 14.0 })),
+            icon_size,
         }
+    }
+
+    fn safe_end_padding(height: Pixels, half_content: Pixels, grid: PhysicalPixelGrid) -> Pixels {
+        // 2 logical px clear of the outline, plus half a device pixel for
+        // antialiasing/rounding on both the glyph and contour.
+        let clearance = px(2.0) + grid.hairline() * 0.5;
+        let half_content = half_content + grid.hairline() * 0.5;
+        grid.snap_ceil(capsule_end_padding(height, half_content, clearance, grid.snap(px(2.0))))
+    }
+
+    /// Grow only when a shaped glyph really exceeds the standard em/icon
+    /// envelope (e.g. extended accents or unusually tall fallback glyphs).
+    /// In all normal text states and components the shared baseline wins.
+    pub fn padding_for_ink(self, half_ink_height: Pixels, overhang: Pixels, grid: PhysicalPixelGrid) -> Pixels {
+        self.padding.max(Self::safe_end_padding(self.height,
+            half_ink_height.max(self.text_size.max(self.icon_size)*0.5), grid))
+            + grid.snap_ceil(overhang.max(px(0.0)))
     }
 
     /// Text/icon group width uses an even physical-pixel envelope so both
@@ -443,6 +466,20 @@ mod tests {
                     let inset = grid.snap(px(2.0));
                     assert_eq!(phys(m.enclosing_track_height(inset)), phys(m.height) + 2 * phys(inset));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_capsules_use_the_nose_for_text_with_safe_nonzero_padding() {
+        for dpi in [1.0,1.25,1.5,2.0] {
+            let grid = PhysicalPixelGrid::new(dpi);
+            for sz in [ControlSize::Xs, ControlSize::Sm, ControlSize::Md, ControlSize::Xl] {
+                let m = CapsuleMetrics::resolve(sz,TextScale::Standard,grid);
+                assert!(m.padding < sz.horizontal_padding(), "{sz:?} at {dpi}: {:?}",m.padding);
+                assert!(m.padding >= px(2.0));
+                assert_eq!(m.padding_for_ink(px(0.0),px(0.0),grid),m.padding);
+                assert!(m.padding_for_ink(m.height*0.5,px(0.0),grid)>=m.padding);
             }
         }
     }

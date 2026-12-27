@@ -140,7 +140,6 @@ impl Badge {
 
 impl RenderOnce for Badge {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let audit = super::capsule_audit_box(format!("badge-{:?}-{:?}-{}", self.size, self.variant, self.label), self.label.clone());
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
@@ -191,12 +190,13 @@ impl RenderOnce for Badge {
             tokens.corner(tokens.radius.badge)
         };
 
-        let label = super::capsule_label::centered_label(self.label.clone(), metrics, fg, window, cx);
+        let audit = super::capsule_audit_box(format!("badge-{:?}-{:?}-{}", self.size, self.variant, self.label), self.label.clone(), badge_spec);
+        let (label, h_pad) = super::capsule_label::centered_label_layout(self.label.clone(), metrics, fg, window, cx);
         div()
             .relative()
             .h(metrics.height)
             .min_w(metrics.height)
-            .px(metrics.padding)
+            .px(h_pad)
             .rounded(radius)
             .flex()
             .items_center()

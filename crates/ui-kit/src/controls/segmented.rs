@@ -89,7 +89,6 @@ impl RenderOnce for SegmentedControl {
         let metrics = CapsuleMetrics::resolve(self.size, text_scale, grid);
         let track_inset = grid.snap(px(2.0));
         let track_height = metrics.enclosing_track_height(track_inset);
-        let h_pad = metrics.padding;
         let font_sz = metrics.text_size;
         let track_radius = RadiusScale::capsule(track_height);
         let track_spec = tokens.capsule_corner(track_height);
@@ -128,11 +127,11 @@ impl RenderOnce for SegmentedControl {
             let item_tokens = tokens.clone();
 
             let tab_id = ElementId::Name(format!("{}-seg-{}", self.id, idx).into());
-            let audit = super::capsule_audit_box(format!("segment-{}-{}", self.id, idx), item.label.clone());
+            let audit = super::capsule_audit_box(format!("segment-{}-{}", self.id, idx), item.label.clone(), thumb_spec);
 
             let fg = if item.disabled { item_tokens.text.disabled }
                 else if is_selected { item_tokens.text.primary } else { item_tokens.text.secondary };
-            let label = super::capsule_label::centered_label(item.label.clone(), metrics, fg, window, cx);
+            let (label, h_pad) = super::capsule_label::centered_label_layout(item.label.clone(), metrics, fg, window, cx);
             let mut tab = gpui_base::Tab::new(tab_id)
                 .selected(is_selected)
                 .disabled(item.disabled)

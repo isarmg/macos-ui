@@ -184,20 +184,19 @@ impl Selectable for Button {
 
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let audit = super::capsule_audit_box(format!("button-{}", self.id), self.label.clone());
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
         let text_scale = tokens.typography.scale;
         let metrics = CapsuleMetrics::resolve(self.size, text_scale, grid);
         let height = metrics.height;
-        let h_pad = metrics.padding;
         let font_sz = metrics.text_size;
         // Unified True Single-Sided G⁴ Continuous Capsule (`β = 40°`).
         let (radius, corner_spec) = match self.radius_override {
             Some(r) => (r, tokens.corner(r)),
             None => (ui_theme::RadiusScale::capsule(height), tokens.capsule_corner(height)),
         };
+        let audit = super::capsule_audit_box(format!("button-{}", self.id), self.label.clone(), corner_spec);
         let is_active = tokens.activity.is_active();
 
         let (fg, shadows, bg_layer) = if self.disabled {
@@ -341,7 +340,7 @@ impl RenderOnce for Button {
         };
 
         let disabled_fg = tokens.text.disabled;
-        let label = super::capsule_label::centered_label(self.label.clone(), metrics, fg, window, cx);
+        let (label, h_pad) = super::capsule_label::centered_label_layout(self.label.clone(), metrics, fg, window, cx);
         let hint_metrics = CapsuleMetrics::resolve(ControlSize::Xs, text_scale, grid);
         let hint_color =
             if self.disabled {
