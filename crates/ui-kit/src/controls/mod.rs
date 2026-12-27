@@ -1,4 +1,4 @@
-//! Core macOS 27 desktop controls (`20 / 24 / 28 / 36pt` AppKit scale, strictly concentric G⁴ corners).
+//! Core macOS 27 desktop controls (`20 / 25 / 30 / 35 logical px` AppKit scale, strictly concentric G⁴ corners).
 
 pub mod badge;
 pub mod button;
@@ -57,7 +57,7 @@ fn sync_input_focus(
 
 /// Opt-in geometry probe for real component audit mode. The absolute canvas
 /// participates in painting only, never modifies the control layout/hit area.
-fn capsule_audit_box(id: String, label: gpui::SharedString, spec: ui_theme::ContinuousCornerSpec) -> Option<gpui::AnyElement> {
+fn capsule_audit_box(id: String, label: gpui::SharedString, spec: ui_theme::ContinuousCornerSpec, metrics: ui_theme::CapsuleMetrics) -> Option<gpui::AnyElement> {
     use gpui::{IntoElement, Styled, canvas};
     if std::env::var("MACOS_UI_CAPSULE_AUDIT").as_deref() != Ok("1") { return None; }
     Some(canvas(|_, _, _| (), move |bounds, (), window, _| {
@@ -66,6 +66,7 @@ fn capsule_audit_box(id: String, label: gpui::SharedString, spec: ui_theme::Cont
             f32::from(bounds.origin.x), f32::from(bounds.origin.y),
             f32::from(bounds.size.width), f32::from(bounds.size.height),
             window.scale_factor());
+        eprintln!("CAPSULE_SIZE\t{}\t{:.3}\t{:.3}\t{:.3}",id,f32::from(metrics.nominal_height),f32::from(metrics.text_size),f32::from(metrics.line_height));
         if spec.is_capsule {
             // This is the same contour spec consumed by the real GPU layer.
             // The sampled capsule comb describes the virtual parent; apply

@@ -59,11 +59,15 @@ def measure(folder: Path, strict: bool):
         logs = list(folder.glob(png.stem + "*.log"))
         boxes = {}
         edges = {}
+        metrics = {}
         for log in logs:
             for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
                 if line.startswith("CAPSULE_BOX\t"):
                     _, key, text, x, y, w, h, scale = line.split("\t")
                     boxes[key] = (text, *map(float, (x,y,w,h,scale)))
+                elif line.startswith("CAPSULE_SIZE\t"):
+                    _, key, nominal_height,font_size,line_height = line.split("\t")
+                    metrics[key] = tuple(map(float,(nominal_height,font_size,line_height)))
                 elif line.startswith("CAPSULE_EDGE\t"):
                     _, key, points = line.split("\t",2)
                     edges[key] = [tuple(map(float,xy.split(","))) for xy in points.split(";") if xy]
@@ -133,9 +137,14 @@ def measure(folder: Path, strict: bool):
                     Lbg = statistics.median(bg)
                     Link = max(inks) if bright else min(inks)
                     contrast = (max(Lbg,Link)+0.05)/(min(Lbg,Link)+0.05)
+            nominal,font_size,line_height = metrics.get(key,(None,None,None))
             min_clearance = min(distances) if distances else None
-            all_rows.append([png.stem,key,text,scale,x,y,w,h,W,H,x0,y0,x1,y1,dx,dy,contrast,min_clearance,W/H if H else None])
+            all_rows.append([png.stem,key,text,scale,x,y,w,h,W,H,x0,y0,x1,y1,dx,dy,contrast,min_clearance,W/H if H else None,nominal,font_size,line_height])
             if strict and (group or key in ("button-audit-icon","popup-audit-popup","button-audit-normal","button-audit-disabled","segment-audit-paired-0","segment-audit-paired-1","segment-audit-paired-2")):
+                if nominal is None or abs(5*font_size-3*nominal)>0.001 or nominal%5 or font_size%1:
+                    violations.append(f"{png.stem} {key}: nominal height/font ratio {nominal}/{font_size} not exact integer 5:3")
+                elif H != nearest_int(nominal*scale):
+                    violations.append(f"{png.stem} {key}: physical height {H} != nearest pixel of {nominal}×{scale}")
                 if W < 2*math.ceil(1.5*H/2):
                     violations.append(f"{png.stem} {key}: text capsule too round ({W}x{H}), expected >=1.5:1 even width")
                 if min_clearance is None or min_clearance < 2.0:
@@ -158,9 +167,9 @@ def measure(folder: Path, strict: bool):
                 if len(dims) != 1:
                     violations.append(f"{png.stem} {group}: mismatched physical dimensions {dims}")
                 scale = rows[0][-1]
-                nominal = {"Xs":20,"Sm":24,"Md":28,"Xl":36}[group[0]]
-                logical_h = nearest_int(nominal * (1+(density-1)*0.75))
-                expected_height = nearest_int(logical_h*scale/2)*2
+                nominal = {"Xs":20,"Sm":25,"Md":30,"Xl":35}[group[0]]
+                logical_h = nearest_int(nominal*density/5)*5
+                expected_height = nearest_int(logical_h*scale)
                 if any(r[2]!=expected_height for r in rows):
                     violations.append(f"{png.stem} {group}: expected height {expected_height}")
             labels = ["button-audit-normal","button-audit-disabled","segment-audit-paired-0","segment-audit-paired-1","segment-audit-paired-2"]
@@ -174,7 +183,7 @@ def measure(folder: Path, strict: bool):
         violations.append(f"{folder}: no capsule audit PNGs")
     with (folder/"capsule-measurements.csv").open("w",newline="",encoding="utf-8") as out:
         writer=csv.writer(out)
-        writer.writerow(["image","control","label","device_scale","x_logical","y_logical","width_logical","height_logical","width_physical","height_physical","ink_left","ink_top","ink_right","ink_bottom","ink_dx_physical","ink_dy_physical","raster_contrast_estimate","min_ink_center_to_actual_contour_physical","width_height_ratio"])
+        writer.writerow(["image","control","label","device_scale","x_logical","y_logical","width_logical","height_logical","width_physical","height_physical","ink_left","ink_top","ink_right","ink_bottom","ink_dx_physical","ink_dy_physical","raster_contrast_estimate","min_ink_center_to_actual_contour_physical","width_height_ratio","nominal_height_logical","font_size_logical","line_height_logical"])
         writer.writerows(all_rows)
     if violations:
         for violation in violations: print("AUDIT:",violation)

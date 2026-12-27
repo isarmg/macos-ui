@@ -46,7 +46,7 @@ impl RenderOnce for Stepper {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let height = grid.snap_even(ControlSize::Sm.scaled_height(tokens.typography.scale));
+        let height = grid.snap(ControlSize::Sm.scaled_height(tokens.typography.scale));
         let field_r = tokens.radius.control;
         let spec = tokens.corner(field_r);
         let hover_bg = tokens.control.fill_ghost_hover;

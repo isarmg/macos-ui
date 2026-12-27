@@ -161,7 +161,7 @@ impl RenderOnce for PopUpButton {
         let hov_bot = hov_top.opacity((hov_top.a * 0.92).max(0.25));
 
         let trigger_id = ElementId::Name(format!("{}-trigger", self.id).into());
-        let audit = super::capsule_audit_box(format!("popup-{}", self.id), selected_label.clone(), spec);
+        let audit = super::capsule_audit_box(format!("popup-{}", self.id), selected_label.clone(), spec, metrics);
         let (label, h_pad) = super::capsule_label::centered_label_layout(selected_label.clone(), metrics, tokens.text.primary, window, cx);
         let min_width = metrics.minimum_width(!selected_label.trim().is_empty(),grid);
         let trigger = gpui_base::Button::new(trigger_id)

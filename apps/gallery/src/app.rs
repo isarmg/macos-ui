@@ -1112,10 +1112,10 @@ impl GalleryApp {
                         SegmentedControl::new(
                             "density-picker",
                             [
-                                SegmentItem::new("xs", "20pt"),
-                                SegmentItem::new("sm", "24pt"),
-                                SegmentItem::new("md", "28pt"),
-                                SegmentItem::new("xl", "36pt"),
+                                SegmentItem::new("xs", "20px"),
+                                SegmentItem::new("sm", "25px"),
+                                SegmentItem::new("md", "30px"),
+                                SegmentItem::new("xl", "35px"),
                             ],
                             density_key,
                         )

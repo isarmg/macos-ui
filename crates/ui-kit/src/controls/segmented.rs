@@ -127,7 +127,7 @@ impl RenderOnce for SegmentedControl {
             let item_tokens = tokens.clone();
 
             let tab_id = ElementId::Name(format!("{}-seg-{}", self.id, idx).into());
-            let audit = super::capsule_audit_box(format!("segment-{}-{}", self.id, idx), item.label.clone(), thumb_spec);
+            let audit = super::capsule_audit_box(format!("segment-{}-{}", self.id, idx), item.label.clone(), thumb_spec, metrics);
 
             let fg = if item.disabled { item_tokens.text.disabled }
                 else if is_selected { item_tokens.text.primary } else { item_tokens.text.secondary };

@@ -190,7 +190,7 @@ impl RenderOnce for Badge {
             tokens.corner(tokens.radius.badge)
         };
 
-        let audit = super::capsule_audit_box(format!("badge-{:?}-{:?}-{}", self.size, self.variant, self.label), self.label.clone(), badge_spec);
+        let audit = super::capsule_audit_box(format!("badge-{:?}-{:?}-{}", self.size, self.variant, self.label), self.label.clone(), badge_spec, metrics);
         let (label, h_pad) = super::capsule_label::centered_label_layout(self.label.clone(), metrics, fg, window, cx);
         div()
             .relative()

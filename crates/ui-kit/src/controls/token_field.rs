@@ -89,7 +89,7 @@ impl RenderOnce for TokenField {
 
                 let (label, h_pad) = super::capsule_label::centered_label_layout(tok.clone(), metrics, chip_fg, window, cx);
                 let chip_spec = theme.capsule_corner(chip_h);
-                let audit = super::capsule_audit_box(format!("chip-{}-{}", self.id, idx), tok.clone(), chip_spec);
+                let audit = super::capsule_audit_box(format!("chip-{}-{}", self.id, idx), tok.clone(), chip_spec, metrics);
                 let mut chip = div()
                     .relative()
                     .h(chip_h)

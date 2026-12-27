@@ -8,7 +8,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point,
     prelude::FluentBuilder, px, rgba,
 };
-use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
 
 use crate::overlay::{Popover, PopoverAnchor};
 use crate::surface::{continuous_layer, interactive_glass_layer};
@@ -68,7 +68,8 @@ impl RenderOnce for ColorWell {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let height = grid.snap_even(ControlSize::Sm.scaled_height(tokens.typography.scale));
+        let metrics = CapsuleMetrics::resolve(ControlSize::Sm,tokens.typography.scale,grid);
+        let height = metrics.height;
         let inset = grid.snap(px(4.0));
         let swatch_h = px(f32::from(height) - 2.0 * f32::from(inset));
         let radius = RadiusScale::capsule(height);
@@ -82,6 +83,7 @@ impl RenderOnce for ColorWell {
         let hov_bot = hov_top.opacity((hov_top.a * 0.92).max(0.25));
 
         let trigger_id = ElementId::Name(format!("{}-trigger", self.id).into());
+        let label = self.hex_label.clone().map(|hex| super::capsule_label::centered_label_layout(hex,metrics,tokens.text.secondary,window,cx));
         let trigger = gpui_base::Button::new(trigger_id)
             .accessibility_label("Color Well")
             .relative()
@@ -120,15 +122,9 @@ impl RenderOnce for ColorWell {
                         None,
                     )),
             )
-            .when_some(self.hex_label, |el, hex| {
-                el.pr(px(8.0)).child(
-                    div()
-                        .relative()
-                        .text_size(tokens.typography.footnote)
-                        .line_height(gpui::relative(1.0))
-                        .text_color(tokens.text.secondary)
-                        .child(hex),
-                )
+            .when_some(label, |el, (label,pad)| {
+                el.px(pad).min_w(metrics.minimum_width(true,grid)).justify_center()
+                    .text_color(tokens.text.secondary).child(label)
             });
 
         let on_change = self.on_change;

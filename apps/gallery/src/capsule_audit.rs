@@ -40,7 +40,7 @@ impl Render for CapsuleAudit {
             .bg(tokens.surface.l1_card).font(font).text_color(tokens.text.primary)
             .gap(px(5.0))
             .child(div().text_size(px(21.0)).font_weight(gpui::FontWeight::BOLD).child("Capsule alignment / 胶囊尺寸与文字居中"))
-            .child(div().text_size(px(12.0)).child(format!("Actual GPUI controls • {} / {} • {}", sizes[0].0, sizes[1].0, self.text_scale.label())));
+            .child(div().text_size(px(12.0)).child(format!("Actual GPUI controls • {} {}/{} px / {} {}/{} px • {}", sizes[0].0, f32::from(sizes[0].1.scaled_height(self.text_scale)), f32::from(sizes[0].1.scaled_font_size(self.text_scale)), sizes[1].0, f32::from(sizes[1].1.scaled_height(self.text_scale)), f32::from(sizes[1].1.scaled_font_size(self.text_scale)), self.text_scale.label())));
         let mut heading = div().flex().flex_row().items_center()
             .child(cell(div().text_size(px(11.0)).child("规格 / 文本")));
         for label in ["Primary","Secondary","Tinted","Ghost","Danger","Segment","Badge","Chip"] {

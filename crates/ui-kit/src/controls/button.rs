@@ -196,7 +196,7 @@ impl RenderOnce for Button {
             Some(r) => (r, tokens.corner(r)),
             None => (ui_theme::RadiusScale::capsule(height), tokens.capsule_corner(height)),
         };
-        let audit = super::capsule_audit_box(format!("button-{}", self.id), self.label.clone(), corner_spec);
+        let audit = super::capsule_audit_box(format!("button-{}", self.id), self.label.clone(), corner_spec, metrics);
         let is_active = tokens.activity.is_active();
 
         let (fg, shadows, bg_layer) = if self.disabled {

@@ -1,7 +1,8 @@
 //! Apple macOS 27 desktop compact metrics, typography, and strictly concentric G⁴ radii.
 //!
-//! Calibrated directly to official Apple Design Resources (macOS Liquid Glass):
-//! - Control heights: `Xs 20pt` (Small), `Sm 24pt` (Regular default), `Md 28pt` (Large), `Xl 36pt` (Extra-Large)
+//! macOS-inspired continuous corner hierarchy with project-specific integer control sizes:
+//! - Nominal control heights: `Xs 20px`, `Sm 25px`, `Md 30px`, `Xl 35px`.
+//! - Nominal control font sizes: `12px`, `15px`, `18px`, `21px` (exactly 3/5 of height).
 //! - Concentric hierarchy:
 //!   - Window `26pt` − `10pt` gutter = Floating Sidebar `16pt`
 //!   - Floating Sidebar `16pt` − `6pt` pad = Sidebar Row `10pt`
@@ -18,17 +19,17 @@ use crate::{PhysicalPixelGrid, continuous_corner::capsule_end_padding};
 /// Apple App Icon squircle ratio (`R ≈ 0.2237 × S`, e.g. ~229px on a 1024px icon).
 pub const APPLE_APP_ICON_RADIUS_RATIO: f32 = 0.2237;
 
-/// Official Apple macOS 27 desktop `NSControl.ControlSize` scale (`20–36pt`).
+/// Project-specific integer control scale (20/25/30/35 logical px).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ControlSize {
     /// 20pt — Small inspector / compact toolbar action.
     Xs,
-    /// 24pt — Regular default macOS desktop control height (buttons, segmented, popup, inputs).
+    /// 25px — Regular default macOS desktop control height (buttons, segmented, popup, inputs).
     #[default]
     Sm,
-    /// 28pt — Large dialog / alert confirmation buttons & prominent inputs.
+    /// 30px — Large dialog / alert confirmation buttons & prominent inputs.
     Md,
-    /// 36pt — Extra-Large hero capsule CTA (onboarding / primary callout).
+    /// 35px — Extra-Large hero capsule CTA (onboarding / primary callout).
     Xl,
 }
 
@@ -36,9 +37,9 @@ impl ControlSize {
     pub fn height(self) -> Pixels {
         match self {
             Self::Xs => px(20.0),
-            Self::Sm => px(24.0),
-            Self::Md => px(28.0),
-            Self::Xl => px(36.0),
+            Self::Sm => px(25.0),
+            Self::Md => px(30.0),
+            Self::Xl => px(35.0),
         }
     }
 
@@ -52,12 +53,7 @@ impl ControlSize {
     }
 
     pub fn font_size(self) -> Pixels {
-        match self {
-            Self::Xs => px(11.0),
-            Self::Sm => px(13.0),
-            Self::Md => px(13.0),
-            Self::Xl => px(15.0),
-        }
+        px(f32::from(self.height()) * 3.0 / 5.0)
     }
 
     /// Paired Apple HIG semantic text style for this control size.
@@ -73,14 +69,15 @@ impl ControlSize {
     /// Control height scaled harmoniously with user [`TextScale`] (macOS Dynamic Type pairing).
     pub fn scaled_height(self, scale: TextScale) -> Pixels {
         let base: f32 = self.height().into();
-        let factor = 1.0 + (scale.factor() - 1.0) * 0.75;
-        px((base * factor).round())
+        // Integer 3:5 pairs require heights in steps of five. Quantize
+        // the requested nominal density to the nearest such step rather
+        // than silently giving a fractional font to a fixed-height pill.
+        px((base * scale.factor() / 5.0).round() * 5.0)
     }
 
     /// Control font size scaled with user [`TextScale`].
     pub fn scaled_font_size(self, scale: TextScale) -> Pixels {
-        let base: f32 = self.font_size().into();
-        px((base * scale.factor() * 2.0).round() * 0.5)
+        px(f32::from(self.scaled_height(scale)) * 3.0 / 5.0)
     }
 
     /// Horizontal capsule padding scaled with [`TextScale`] so text keeps safe clearance from G⁴ arcs.
@@ -103,6 +100,8 @@ impl ControlSize {
 /// semantic/color state and of enclosing tracks or field housing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CapsuleMetrics {
+    /// Exact nominal logical height, before the raster's nearest-pixel snap.
+    pub nominal_height: Pixels,
     pub height: Pixels,
     pub padding: Pixels,
     pub gap: Pixels,
@@ -115,19 +114,27 @@ pub struct CapsuleMetrics {
 impl CapsuleMetrics {
     pub fn resolve(size: ControlSize, text_scale: TextScale, grid: PhysicalPixelGrid) -> Self {
         let text_size = size.scaled_font_size(text_scale);
-        let line_height = TypographyScale::for_scale(text_scale).spec(size.text_style()).line_height;
-        let height = grid.snap_even(size.scaled_height(text_scale));
+        let nominal_height = size.scaled_height(text_scale);
+        let height = grid.snap(nominal_height);
+        // Keep line box and visible control in the same physical-pixel
+        // parity. Odd 25/35px controls stay odd at 100%, not rounded to 26/36.
+        let h_phys = (f32::from(height)*grid.scale_factor()).round() as u32;
+        let target = f32::from(nominal_height)*grid.scale_factor()*0.82;
+        let parity = h_phys%2;
+        let line_phys = (((target-parity as f32)*0.5).round() as u32*2+parity).min(h_phys.saturating_sub(2));
+        let line_height = grid.physical_px(line_phys);
         let icon_size = grid.snap_even(px(if size == ControlSize::Xs { 12.0 } else { 14.0 }));
         // Treat the glyph em and an icon box conservatively as centered
         // content, not as a rectangle that must avoid the entire end cap.
         let half_content = text_size.max(icon_size) * 0.5;
         let padding = Self::safe_end_padding(height, half_content, grid);
         Self {
+            nominal_height,
             height,
             padding,
             gap: grid.snap(px(5.0)),
             text_size,
-            line_height: grid.snap_even(line_height),
+            line_height,
             // The same bundled physical Open Sans Regular face is used for
             // every capsule state. Selection/importance is expressed in
             // color and surface, not a different font advance.
@@ -158,7 +165,10 @@ impl CapsuleMetrics {
     /// true-curve safety envelope are unchanged. Icon-only buttons retain
     /// their square/circular minimum.
     pub fn minimum_width(self, has_text: bool, grid: PhysicalPixelGrid) -> Pixels {
-        if has_text { grid.snap_even_ceil(self.height * 1.5) } else { self.height }
+        if has_text {
+            let h=(f32::from(self.height)*grid.scale_factor()).round() as u32;
+            grid.physical_px(((3*h+3)/4)*2)
+        } else { self.height }
     }
 
     /// Text/icon group width uses an even physical-pixel envelope so both
@@ -451,27 +461,30 @@ mod tests {
     #[test]
     fn control_sizes_stay_within_macos27_scale() {
         assert_eq!(ControlSize::Xs.height(), px(20.0));
-        assert_eq!(ControlSize::Sm.height(), px(24.0));
-        assert_eq!(ControlSize::Md.height(), px(28.0));
-        assert_eq!(ControlSize::Xl.height(), px(36.0));
+        assert_eq!(ControlSize::Sm.height(), px(25.0));
+        assert_eq!(ControlSize::Md.height(), px(30.0));
+        assert_eq!(ControlSize::Xl.height(), px(35.0));
         assert_eq!(ControlSize::Sm.text_style(), TextStyle::Body);
         assert_eq!(ControlSize::Xs.text_style(), TextStyle::Footnote);
         assert!(ControlSize::Sm.scaled_height(TextScale::Large) > ControlSize::Sm.height());
     }
 
     #[test]
-    fn capsule_contract_has_even_physical_geometry_at_every_scale() {
+    fn capsule_contract_preserves_integer_nominal_ratio_and_physical_alignment() {
         for dpi in [1.0, 1.25, 1.5, 2.0] {
             let grid = PhysicalPixelGrid::new(dpi);
             for density in [TextScale::Compact, TextScale::Standard, TextScale::Comfortable, TextScale::Large] {
                 for size in [ControlSize::Xs, ControlSize::Sm, ControlSize::Md, ControlSize::Xl] {
                     let m = CapsuleMetrics::resolve(size, density, grid);
                     let phys = |v: Pixels| (f32::from(v) * dpi).round() as i32;
-                    assert_eq!(phys(m.height) % 2, 0);
-                    assert_eq!(phys(m.line_height) % 2, 0);
+                    assert_eq!(phys(m.height) % 2, phys(m.line_height) % 2);
+                    assert_eq!(f32::from(m.nominal_height)%5.0,0.0);
+                    assert_eq!(f32::from(m.text_size)%1.0,0.0);
+                    assert_eq!(m.text_size*5.0,m.nominal_height*3.0);
+                    assert_eq!(phys(m.height),(f32::from(m.nominal_height)*dpi).round() as i32);
                     assert!(m.line_height < m.height);
                     let min_text=m.minimum_width(true,grid);
-                    assert!(min_text>=m.height*1.5);
+                    assert!(2*phys(min_text)>=3*phys(m.height));
                     assert_eq!(phys(min_text)%2,0);
                     assert_eq!(m.minimum_width(false,grid),m.height);
                     assert!(m.label_width(px(21.3),grid) >= px(21.3));
