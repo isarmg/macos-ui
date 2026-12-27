@@ -185,7 +185,7 @@ impl GalleryApp {
             split_pane_width: px(280.0),
             table: FileTable::default(),
             show_toast: true,
-            last_action_log: "macOS 27 Liquid Glass 就绪：体验悬浮玻璃侧边栏、胶囊控件、长药丸滑块与磨砂度调节".into(),
+            last_action_log: "统一视觉已就绪：体验悬浮侧边栏、胶囊控件与磨砂度".into(),
             backdrop_translucent,
             _subscriptions: vec![sub_activation, sub_appearance, sub_display, sub_search],
         }
@@ -803,7 +803,7 @@ impl GalleryApp {
                     ),
             )
             .child(
-                SidebarGroup::new("WIN11 BACKDROP (L0)")
+                SidebarGroup::new("WINDOW BACKDROP (L0)")
                     .child(
                         div()
                             .px(px(4.0))
@@ -939,17 +939,22 @@ impl GalleryApp {
         div()
             .flex()
             .flex_col()
+            .w_full()
+            .min_w_0()
             .gap(px(16.0))
             // 3-tier surface showcase (L0 / L1 / L2)
             .child(
                 div()
                     .flex()
                     .flex_row()
+                    .w_full()
+                    .min_w_0()
                     .gap(px(12.0))
                     .child(
                         div()
                             .relative()
                             .flex_1()
+                            .min_w_0()
                             .p(px(14.0))
                             .rounded(tokens.radius.card)
                             .flex()
@@ -972,12 +977,13 @@ impl GalleryApp {
                                     .relative()
                                     .text_size(tokens.typography.body_sm)
                                     .text_color(tokens.text.secondary)
-                                    .child("承载标题栏与侧边栏；Win11 透出 DWM Mica/Mica Alt，失焦或透明关闭时自动平滑收敛。"),
+                                    .child("统一渐变底板承载标题栏与侧边栏。原生磨砂材质可选。"),
                             ),
                     )
                     .child(
                         l1_card(&tokens, grid)
                             .flex_1()
+                            .min_w_0()
                             .p(px(14.0))
                             .flex()
                             .flex_col()
@@ -991,11 +997,11 @@ impl GalleryApp {
                                 div()
                                     .text_size(tokens.typography.body_sm)
                                     .text_color(tokens.text.secondary)
-                                    .child("纯实色正文、列表与表单承载面，确保长时间桌面阅读的高对比清晰度。"),
+                                    .child("实色正文、列表与表单，高对比度便于长时间阅读。"),
                             ),
                     )
                     .child(
-                        div().flex_1().child(l2_elevated_panel(
+                        div().flex_1().min_w_0().child(l2_elevated_panel(
                             &tokens,
                             grid,
                             tokens.radius.popover,
@@ -1013,7 +1019,7 @@ impl GalleryApp {
                                     div()
                                         .text_size(tokens.typography.body_sm)
                                         .text_color(tokens.text.secondary)
-                                        .child("双层阴影 + 1 物理像素外轮廓 + 1 物理像素同心亮部内描边，Windows/macOS 视觉零差异。"),
+                                        .child("双层柔和阴影、物理像素描边与统一连续圆角。"),
                                 ),
                         )),
                     ),

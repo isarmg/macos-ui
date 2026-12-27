@@ -11,13 +11,13 @@ pub enum AppearancePreference {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BackdropPreference {
     /// Windows 11 Mica / macOS UnderWindow Vibrancy
-    #[default]
     Mica,
     /// Windows 11 Mica Alt / macOS Sidebar Vibrancy
     MicaAlt,
     /// Windows 11 Desktop Acrylic / macOS Transient HUD
     Acrylic,
-    /// Fully opaque semantic L0 surface
+    /// Cross-platform self-drawn L0 surface, no system wallpaper tint
+    #[default]
     Opaque,
 }
 
@@ -43,10 +43,21 @@ impl UserPreferences {
     pub fn desktop_default() -> Self {
         Self {
             appearance: AppearancePreference::System,
-            backdrop: BackdropPreference::Mica,
+            backdrop: BackdropPreference::Opaque,
             density: DensityPreference::Compact,
             sidebar_visible: true,
             simulate_inactive: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_backdrop_is_platform_independent() {
+        assert_eq!(BackdropPreference::default(), BackdropPreference::Opaque);
+        assert_eq!(UserPreferences::desktop_default().backdrop, BackdropPreference::Opaque);
     }
 }

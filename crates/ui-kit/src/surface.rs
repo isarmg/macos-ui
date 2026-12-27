@@ -2,8 +2,8 @@
 //! corner geometry (`ContinuousCornerSpec`) and exact normal-offset physical-pixel hairlines.
 
 use gpui::{
-    AnyElement, Div, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Styled, canvas, div,
-    point, px,
+    AnyElement, Background, Div, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Styled, canvas, div,
+    linear_color_stop, linear_gradient, point, px,
 };
 use ui_theme::{ContinuousCornerSpec, PhysicalPixelGrid, ThemeTokens};
 
@@ -141,9 +141,33 @@ pub fn interactive_glass_layer(
     .into_any_element()
 }
 
-/// L0: Frosted window backdrop container (titlebar / sidebar outer plane).
+/// Shared L0 background: a restrained vertical gradient drawn by GPUI on every OS.
+/// Native compositor materials are optional and keep the existing transparent tint.
+pub fn l0_background(tokens: &ThemeTokens) -> Background {
+    if tokens.backdrop_translucent {
+        tokens.surface.l0_backdrop.into()
+    } else {
+        linear_gradient(
+            180.0,
+            linear_color_stop(tokens.surface.l0_titlebar_tint, 0.0),
+            linear_color_stop(tokens.surface.l0_sidebar_tint, 1.0),
+        )
+    }
+}
+
+/// Share the same gradient in inset and edge-to-edge sidebar modes.
+/// A native material has its own calibrated tint when the user explicitly selects it.
+pub fn sidebar_background(tokens: &ThemeTokens) -> Background {
+    if tokens.backdrop_translucent {
+        tokens.surface.l0_sidebar_tint.into()
+    } else {
+        l0_background(tokens)
+    }
+}
+
+/// L0: self-drawn or optionally native frosted backdrop container.
 pub fn l0_backdrop(tokens: &ThemeTokens) -> Div {
-    div().bg(tokens.surface.l0_backdrop)
+    div().bg(l0_background(tokens))
 }
 
 /// L1: High-contrast solid primary content container.
@@ -342,4 +366,22 @@ pub fn curvature_comb_preview(
     )
     .size_full()
     .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ui_theme::{AppearanceMode, WindowActivity, resolve_tokens};
+
+    #[test]
+    fn shared_backdrop_is_a_gradient_and_native_material_keeps_a_translucent_tint() {
+        for mode in [AppearanceMode::Light, AppearanceMode::Dark] {
+            let shared = resolve_tokens(mode, WindowActivity::Active, false, false);
+            let native = resolve_tokens(mode, WindowActivity::Active, true, false);
+            assert!(l0_background(&shared).as_solid().is_none());
+            assert!(!l0_background(&shared).is_transparent());
+            assert!(l0_background(&native).as_solid().unwrap().a < 1.0);
+            assert!(shared.glass.floating_sidebar_bg.a < 1.0);
+        }
+    }
 }

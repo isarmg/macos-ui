@@ -174,7 +174,23 @@ impl RenderOnce for Button {
         };
         let is_active = tokens.activity.is_active();
 
-        let (fg, shadows, bg_layer) = match self.variant {
+        let (fg, shadows, bg_layer) = if self.disabled {
+            // A neutral disabled surface, rather than fading the complete button and its text.
+            // This preserves readability, while removing hover/pressed feedback.
+            (
+                tokens.text.disabled,
+                Vec::new(),
+                interactive_continuous_layer(
+                    corner_spec,
+                    tokens.control.input_bg_disabled,
+                    tokens.control.input_bg_disabled,
+                    true,
+                    Some((tokens.border.subtle, hairline)),
+                    None,
+                ),
+            )
+        } else {
+            match self.variant {
             ButtonVariant::Primary => {
                 let fg = tokens.text.on_accent;
                 let fill = if self.selected || self.open { tokens.control.accent_active } else { tokens.control.accent };
@@ -281,12 +297,15 @@ impl RenderOnce for Button {
                 );
                 (tokens.text.on_accent, sh, layer)
             }
+            }
         };
 
         let disabled_fg = tokens.text.disabled;
         let footnote_sz = tokens.typography.footnote;
         let hint_color =
-            if matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive) {
+            if self.disabled {
+                disabled_fg
+            } else if matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive) {
                 tokens.text.on_accent
             } else {
                 tokens.text.tertiary
@@ -317,10 +336,9 @@ impl RenderOnce for Button {
             .when(self.full_width, |s| s.w_full())
             .when(!shadows.is_empty(), |s| s.shadow(shadows))
             // Keep GPUI hover/active reactivity engaged so the continuous canvas repaints on hover.
-            .hover(|s| s)
-            .active(|s| s.opacity(0.97))
+            .when(!self.disabled, |s| s.hover(|s| s).active(|s| s.opacity(0.97)))
             .focus_visible(move |s| apply_focus_ring(s, &tokens))
-            .styles(move |st| st.disabled(move |d| d.opacity(0.38).text_color(disabled_fg)))
+            .styles(move |st| st.disabled(move |d| d.text_color(disabled_fg)))
             .child(bg_layer)
             .when_some(self.leading_icon, |this, icon| {
                 this.child(div().relative().flex_shrink_0().child(icon))

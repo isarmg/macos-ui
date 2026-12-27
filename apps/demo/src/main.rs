@@ -12,7 +12,7 @@
 //!   with visual Light/Dark/Auto mini-window thumbnails and circular Apple Accent color swatches.
 
 use gpui::{
-    AnyElement, App, AppContext, BorrowAppContext, Bounds, Context, Entity, FocusHandle, Focusable,
+    AnyElement, App, AppContext, Background, BorrowAppContext, Bounds, Context, Entity, FocusHandle, Focusable,
     FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement, PathBuilder,
     Pixels, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription,
     Window, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowOptions, canvas,
@@ -20,14 +20,14 @@ use gpui::{
 };
 use gpui_base::input::InputState;
 use ui_kit::surface::{
-    continuous_layer, glass_platter, interactive_continuous_layer, l1_card, liquid_glass_layer,
+    continuous_layer, glass_platter, interactive_continuous_layer, l0_background, l1_card, liquid_glass_layer, sidebar_background,
 };
 use ui_kit::{
     Badge, Button, Checkbox, CheckboxState, FinderTagColor, Modal, ModalHandle, ProgressBar,
     SegmentItem, SegmentedControl, Separator, SidebarStyle, Slider, Switch, TagDot, TextField,
     ToastBanner, TrafficLights, WindowControlsStyle,
 };
-use ui_platform::{PlatformContext, WindowMaterial};
+use ui_platform::{PlatformContext, WindowControlsPlacement, WindowMaterial};
 use ui_theme::{
     AccentColor, ActiveThemeExt, AppearanceMode, ContinuousCornerSpec, ControlSize, CornerCurve,
     PhysicalPixelGrid, ThemeState, ThemeTokens,
@@ -153,16 +153,17 @@ fn drag_spacer() -> gpui::Div {
 
 fn g4_corners_fill_layer(
     spec: ContinuousCornerSpec,
-    fill: Hsla,
+    fill: impl Into<Background>,
     tl: bool,
     tr: bool,
     br: bool,
     bl: bool,
 ) -> AnyElement {
+    let fill: Background = fill.into();
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
-            if fill.a > 0.001
+            if !fill.is_transparent()
                 && let Some(path) = spec.build_corners_fill_path(bounds, tl, tr, br, bl)
             {
                 window.paint_path(path, fill);
@@ -606,7 +607,7 @@ impl DemoApp {
             theme.set_window_active(active, cx);
         });
         let frame_mode = OuterFrameMode::CustomG4;
-        let material = WindowMaterial::MicaOrVibrancy;
+        let material = WindowMaterial::Opaque;
         Self::sync_window_frame(frame_mode, material, window, cx);
         let glass_frost = cx.theme_tokens().glass_frost;
 
@@ -651,8 +652,8 @@ impl DemoApp {
         let tasks = vec![
             TaskItem {
                 id: 1,
-                title: "通栏半透明侧边栏与原生 Mica 材质".into(),
-                note: "左侧边栏贯穿窗口顶部，左上角集成 macOS 红绿灯并保留 Windows 11 原生 Snap Layouts。".into(),
+                title: "通栏半透明侧边栏与统一自绘材质".into(),
+                note: "通栏侧边栏共享层级、几何与色彩；系统支持时保留原生窗口操作。".into(),
                 tag: FinderTagColor::Blue,
                 completed: false,
                 pinned: true,
@@ -670,7 +671,7 @@ impl DemoApp {
             TaskItem {
                 id: 3,
                 title: "体验 macOS 系统设置风格外观面板".into(),
-                note: "在左下角「外观与窗口」可切换浅色/深色/自动缩略图、7 种强调色与 DWM 背景材质。".into(),
+                note: "在左下角「外观与窗口」可切换浅色/深色/自动缩略图、7 种强调色与可选系统背景材质。".into(),
                 tag: FinderTagColor::Purple,
                 completed: false,
                 pinned: false,
@@ -952,7 +953,12 @@ impl DemoApp {
             done as f32 / total as f32
         };
 
-        let show_traffic_lights = self.controls_style == WindowControlsStyle::MacosTrafficLights;
+        let insets = PlatformContext::global(cx)
+            .titlebar_insets(window.is_maximized(), window.is_fullscreen());
+        let native_traffic_lights = insets.placement == WindowControlsPlacement::LeadingNative;
+        let show_traffic_lights = self.controls_style == WindowControlsStyle::MacosTrafficLights
+            && insets.render_custom_window_controls;
+
 
         let section_header = |title: &'static str| {
             div()
@@ -1049,6 +1055,11 @@ impl DemoApp {
                     .flex()
                     .flex_row()
                     .items_center()
+                    // macOS already has native controls. Reserve their safe area instead of
+                    // drawing a second set over them (including when fullscreen hides them).
+                    .when(native_traffic_lights, |bar| {
+                        bar.child(div().w(insets.leading).h_full().flex_shrink_0())
+                    })
                     .when(show_traffic_lights, |bar| {
                         bar.child(div().pl(px(6.0)).h_full().child(TrafficLights::new()))
                     })
@@ -1206,7 +1217,7 @@ impl DemoApp {
                 .flex_row()
                 .child(g4_corners_fill_layer(
                     outer_spec,
-                    tokens.surface.l0_sidebar_tint,
+                    sidebar_background(&tokens),
                     true,
                     false,
                     false,
@@ -1234,7 +1245,7 @@ impl DemoApp {
                     .pr(px(0.0))
                     .child(g4_corners_fill_layer(
                         outer_spec,
-                        tokens.surface.l1_content,
+                        sidebar_background(&tokens),
                         true,
                         false,
                         false,
@@ -1274,7 +1285,10 @@ impl DemoApp {
         let hairline = grid.hairline();
         let is_dark = tokens.mode.is_dark();
         let is_maximized = window.is_maximized();
-        let show_win11 = self.controls_style != WindowControlsStyle::MacosTrafficLights;
+        let insets = PlatformContext::global(cx)
+            .titlebar_insets(is_maximized, window.is_fullscreen());
+        let show_win11 = self.controls_style != WindowControlsStyle::MacosTrafficLights
+            && insets.render_custom_window_controls;
 
         let visible_count = self.filtered_tasks().len();
         let (title, subtitle) = match self.nav {
@@ -1286,7 +1300,7 @@ impl DemoApp {
             ),
             NavSection::Active => ("进行中", format!("{} 项待完成", visible_count)),
             NavSection::Completed => ("已完成", format!("{} 项已归档", visible_count)),
-            NavSection::Settings => ("外观与窗口", "主题、强调色与 Windows 11 DWM 材质".into()),
+            NavSection::Settings => ("外观与窗口", "主题、强调色与可选系统背景".into()),
         };
 
         let entity_theme = cx.entity().clone();
@@ -2345,7 +2359,7 @@ impl DemoApp {
                                                 div()
                                                     .text_size(px(11.5))
                                                     .text_color(tokens.text.secondary)
-                                                    .child("透明自绘真正 Apple G⁴ 大圆角与阴影，或切换 Win11 原生 DWM"),
+                                                    .child("自绘连续 G⁴ 圆角与阴影，或使用系统窗口外观（取决于平台）"),
                                             ),
                                     )
                                     .child(
@@ -2544,7 +2558,7 @@ impl DemoApp {
                                                         .text_size(px(13.5))
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .text_color(tokens.text.primary)
-                                                        .child("Windows 11 DWM 材质"),
+                                                        .child("窗口背景材质"),
                                                 )
                                                 .child(
                                                     div()
@@ -2608,7 +2622,7 @@ impl DemoApp {
                                                 div()
                                                     .text_size(px(11.5))
                                                     .text_color(tokens.text.secondary)
-                                                    .child("均支持 Windows 11 原生 Snap Layouts 分屏悬停"),
+                                                    .child("Windows 原生窗口控制区支持 Snap Layouts（取决于系统）"),
                                             ),
                                     )
                                     .child(
@@ -2656,7 +2670,7 @@ impl DemoApp {
                                                 div()
                                                     .text_size(px(11.5))
                                                     .text_color(tokens.text.secondary)
-                                                    .child("推荐使用通栏磨砂以获得最连贯的 Mica 视觉"),
+                                                    .child("推荐通栏磨砂以获得统一的层次与视觉效果"),
                                             ),
                                     )
                                     .child(
@@ -2906,7 +2920,7 @@ impl Render for DemoApp {
             .relative()
             .size_full()
             .track_focus(&self.focus)
-            .bg(tokens.surface.l0_backdrop)
+            .bg(l0_background(&tokens))
             .text_color(tokens.text.primary)
             .font(fonts.ui_font())
             .text_size(tokens.typography.body)

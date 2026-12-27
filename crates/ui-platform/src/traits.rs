@@ -40,13 +40,13 @@ pub struct TitlebarInsets {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WindowMaterial {
     /// Windows 11 Mica (`DWMSBT_MAINWINDOW`) / macOS UnderWindow Vibrancy.
-    #[default]
     MicaOrVibrancy,
     /// Windows 11 Mica Alt (`DWMSBT_TABBEDWINDOW`) / macOS Sidebar Vibrancy.
     MicaAltOrSidebar,
     /// Windows 11 Desktop Acrylic (`DWMSBT_TRANSIENTWINDOW`) / macOS Popover HUD.
     AcrylicOrTransient,
-    /// Solid opaque L0 surface.
+    /// Shared GPU-drawn L0 surface, independent of the desktop compositor.
+    #[default]
     Opaque,
 }
 

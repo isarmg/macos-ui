@@ -28,7 +28,7 @@ impl ThemeState {
     pub fn init(cx: &mut App) {
         let platform = PlatformContext::global(cx);
         let reduced_motion = platform.prefers_reduced_motion();
-        let tokens = resolve_tokens(AppearanceMode::Light, WindowActivity::Active, true, reduced_motion);
+        let tokens = resolve_tokens(AppearanceMode::Light, WindowActivity::Active, false, reduced_motion);
         let initial_frost = tokens.glass_frost;
 
         let state = Self {
@@ -36,7 +36,7 @@ impl ThemeState {
             follow_system: true,
             simulated_inactive: false,
             real_window_active: true,
-            user_backdrop_translucent: true,
+            user_backdrop_translucent: false,
             user_glass_frost: initial_frost,
         };
         project_to_gpui_base(&state.tokens, cx);

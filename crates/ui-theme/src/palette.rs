@@ -221,7 +221,7 @@ fn light_palette(
             c(0x161B249E)
         },
         tertiary: c(0x161B248C),
-        disabled: c(0x00000038),
+        disabled: c(0x161B2499),
         on_accent: c(0xFFFFFFFF),
         titlebar: if is_active {
             c(0x161B24F5)
@@ -374,10 +374,13 @@ fn light_palette(
     } else {
         0.80 + 0.18 * frost
     };
-    let sidebar_alpha = if reduce_transparency || !backdrop_translucent {
+    let sidebar_alpha = if reduce_transparency {
         1.0
-    } else {
+    } else if backdrop_translucent {
         0.34 + 0.60 * frost
+    } else {
+        // Internal glass composites over our own gradient, not the desktop wallpaper.
+        0.86 + 0.13 * frost
     };
     let specular_scale = if reduce_transparency {
         0.35
@@ -523,7 +526,7 @@ fn dark_palette(
             c(0xF8FAFF9E)
         },
         tertiary: c(0xF8FAFF8C),
-        disabled: c(0xFFFFFF38),
+        disabled: c(0xF8FAFF99),
         on_accent: c(0xFFFFFFFF),
         titlebar: if is_active {
             c(0xF8FAFFF5)
@@ -676,10 +679,12 @@ fn dark_palette(
     } else {
         0.78 + 0.20 * frost
     };
-    let sidebar_alpha = if reduce_transparency || !backdrop_translucent {
+    let sidebar_alpha = if reduce_transparency {
         1.0
-    } else {
+    } else if backdrop_translucent {
         0.30 + 0.64 * frost
+    } else {
+        0.86 + 0.13 * frost
     };
     let specular_scale = if reduce_transparency {
         0.35

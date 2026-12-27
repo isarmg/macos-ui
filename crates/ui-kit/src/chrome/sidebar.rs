@@ -119,7 +119,7 @@ impl RenderOnce for Sidebar {
                 .flex_shrink_0()
                 .flex()
                 .flex_row()
-                .bg(tokens.surface.l0_sidebar_tint)
+                .bg(crate::surface::sidebar_background(&tokens))
                 .child(inner_column)
                 .child(
                     div()
@@ -138,7 +138,7 @@ impl RenderOnce for Sidebar {
                     .flex_shrink_0()
                     .p(px(10.0))
                     .pr(px(0.0))
-                    .bg(tokens.surface.l1_content)
+                    .bg(crate::surface::sidebar_background(&tokens))
                     .child(
                         div()
                             .relative()

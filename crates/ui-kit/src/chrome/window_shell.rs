@@ -9,7 +9,7 @@ use gpui::{
 use ui_platform::PlatformContext;
 use ui_theme::ActiveThemeExt;
 
-use crate::surface::scroll_edge_overlay;
+use crate::surface::{l0_backdrop, scroll_edge_overlay};
 
 #[derive(IntoElement)]
 pub struct WindowShell {
@@ -63,11 +63,10 @@ impl RenderOnce for WindowShell {
         let platform = PlatformContext::global(cx);
         let fonts = platform.font_stack();
 
-        div()
+        l0_backdrop(&tokens)
             .size_full()
             .flex()
             .flex_col()
-            .bg(tokens.surface.l0_backdrop)
             .text_color(tokens.text.primary)
             .font(fonts.ui_font())
             .text_size(tokens.typography.body)

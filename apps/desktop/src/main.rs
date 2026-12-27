@@ -25,7 +25,7 @@ impl DesktopApp {
         let is_active = cx.theme_tokens().activity.is_active();
         let platform = PlatformContext::global(cx);
         let resolution =
-            platform.apply_window_material(window, WindowMaterial::MicaOrVibrancy, is_dark, is_active);
+            platform.apply_window_material(window, WindowMaterial::Opaque, is_dark, is_active);
         cx.update_global::<ThemeState, _>(|theme, cx| {
             theme.set_backdrop_translucent(resolution.translucent_active, cx);
         });
