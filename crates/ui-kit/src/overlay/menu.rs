@@ -150,7 +150,6 @@ impl RenderOnce for MenuList {
         }).collect();
 
         let mut col = div()
-            .role(gpui::Role::Menu)
             .min_w(self.min_width)
             .p(px(5.0))
             .flex()
@@ -158,7 +157,7 @@ impl RenderOnce for MenuList {
             .gap(px(1.0));
 
         if let Some((focus, selection)) = navigation {
-            col = col.track_focus(&focus).on_key_down(move |event, window, cx| {
+            col = col.track_focus(&focus).on_key_down(move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
                 if !focus.is_focused(window) { return; }
                 let key = event.keystroke.key.as_str();
                 if !matches!(key, "up" | "down" | "home" | "end" | "enter" | "space") {
