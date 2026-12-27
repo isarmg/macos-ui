@@ -3,7 +3,7 @@
 //! physical-pixel hairline border, and Accent keyboard focus ring.
 
 use gpui::{
-    App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, PathBuilder,
+    App, ElementId, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, PathBuilder,
     RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
 use gpui_base::{Input, InputBase, input::InputState};
@@ -23,6 +23,7 @@ pub struct TextField {
     clearable: bool,
     disabled: bool,
     accessibility_label: Option<SharedString>,
+    clear_accessibility_label: SharedString,
 }
 
 impl TextField {
@@ -37,6 +38,7 @@ impl TextField {
             clearable: false,
             disabled: false,
             accessibility_label: None,
+            clear_accessibility_label: "Clear text".into(),
         }
     }
 
@@ -69,6 +71,12 @@ impl TextField {
         self
     }
 
+    /// Localized label for the clear affordance (its icon has no visible text).
+    pub fn clear_accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.clear_accessibility_label = label.into();
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -98,6 +106,8 @@ impl RenderOnce for TextField {
         let is_focused = super::sync_input_focus(&self.state, self.disabled, window, cx);
         let has_value = !self.state.read(cx).value().is_empty();
         let clear_state = self.state.clone();
+        let clear_focus = self.state.read(cx).focus_handle(cx);
+        let clear_slot = grid.snap_even(px(18.0 * scale.factor()));
 
         let focus_shadows = if is_focused {
             focus_ring_shadow(&tokens)
@@ -209,18 +219,22 @@ impl RenderOnce for TextField {
                     .child(Input::new(&self.state))
                     .when(self.disabled, |el| el.child(div().absolute().inset_0().occlude())),
             )
-            .when(self.clearable && has_value && !self.disabled, |this| {
+            // Reserve the clear affordance at a constant width, preventing
+            // caret/selection reflow when the first character appears.
+            .when(self.clearable, |this| {
                 let clear_bg = tokens.control.track_well;
                 let hover_bg = tokens.control.fill_ghost_active;
                 let clear_id = ElementId::Name(format!("{}-clear", self.id).into());
                 let x_color = tokens.text.secondary;
-                this.child(
+                this.child(div().relative().w(clear_slot).h(clear_slot).flex_shrink_0()
+                    .flex().items_center().justify_center()
+                    .when(has_value && !self.disabled, |slot| slot.child(
                     gpui_base::Button::new(clear_id)
                         .focusable(false)
-                        .accessibility_label("Clear text")
+                        .accessibility_label(self.clear_accessibility_label)
                         .relative()
-                        .w(px(15.0))
-                        .h(px(15.0))
+                        .w(clear_slot)
+                        .h(clear_slot)
                         .rounded(px(999.0))
                         .bg(clear_bg)
                         .flex()
@@ -231,6 +245,7 @@ impl RenderOnce for TextField {
                             clear_state.update(cx, |state, cx| {
                                 state.set_value("", window, cx);
                             });
+                            window.focus(&clear_focus, cx);
                         })
                         .child(
                             canvas(
@@ -253,6 +268,7 @@ impl RenderOnce for TextField {
                             .w(px(8.0))
                             .h(px(8.0)),
                         ),
+                    )),
                 )
             })
     }

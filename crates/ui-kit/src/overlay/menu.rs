@@ -10,7 +10,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
     PathBuilder, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
     canvas, div, point, prelude::FluentBuilder, px,
 };
@@ -85,6 +85,7 @@ impl MenuItem {
 pub struct MenuList {
     entries: Vec<MenuEntry>,
     min_width: Pixels,
+    navigation: Option<(ElementId, FocusHandle)>,
 }
 
 impl Default for MenuList {
@@ -98,11 +99,20 @@ impl MenuList {
         Self {
             entries: Vec::new(),
             min_width: px(180.0),
+            navigation: None,
         }
     }
 
     pub fn min_width(mut self, width: Pixels) -> Self {
         self.min_width = width;
+        self
+    }
+
+    /// Enable roving keyboard selection. Pair with Popover::track_focus using
+    /// the same handle; Up/Down wrap, Home/End jump, and Enter/Space activate
+    /// only the highlighted enabled action. No initial implicit activation.
+    pub fn keyboard_navigation(mut self, id: impl Into<ElementId>, focus: &FocusHandle) -> Self {
+        self.navigation = Some((id.into(), focus.clone()));
         self
     }
 
@@ -127,14 +137,56 @@ impl RenderOnce for MenuList {
         let ctl_scale = 1.0 + (tokens.typography.scale.factor() - 1.0) * 0.75;
         let row_h = grid.snap_even(px(22.0 * ctl_scale));
 
+        let navigation = self.navigation.map(|(id, focus)| {
+            let selection = window.use_keyed_state(id.clone(), cx, |_, _| None::<usize>);
+            (focus, selection)
+        });
+        let highlighted = navigation.as_ref().and_then(|(_, state)| *state.read(cx));
+        let actions: Vec<_> = self.entries.iter().enumerate().filter_map(|(i, entry)| {
+            match entry {
+                MenuEntry::Item(item) if !item.disabled => item.on_select.clone().map(|handler| (i, handler)),
+                _ => None,
+            }
+        }).collect();
+
         let mut col = div()
+            .role(gpui::Role::Menu)
             .min_w(self.min_width)
             .p(px(5.0))
             .flex()
             .flex_col()
             .gap(px(1.0));
 
-        for entry in self.entries {
+        if let Some((focus, selection)) = navigation {
+            col = col.track_focus(&focus).on_key_down(move |event, window, cx| {
+                if !focus.is_focused(window) { return; }
+                let key = event.keystroke.key.as_str();
+                if !matches!(key, "up" | "down" | "home" | "end" | "enter" | "space") {
+                    return;
+                }
+                // Claim navigation and activation; never hand Enter to an
+                // outer dialog or let the popup trigger handle it.
+                window.prevent_default();
+                cx.stop_propagation();
+                if actions.is_empty() { return; }
+                let current = *selection.read(cx);
+                let position = current.and_then(|index| actions.iter().position(|(i, _)| *i == index));
+                if matches!(key, "enter" | "space") {
+                    if let Some(position) = position { (actions[position].1)(window, cx); }
+                    return;
+                }
+                let next = match key {
+                    "home" => 0,
+                    "end" => actions.len() - 1,
+                    "up" => position.map_or(actions.len() - 1, |n| if n == 0 { actions.len() - 1 } else { n - 1 }),
+                    _ => position.map_or(0, |n| (n + 1) % actions.len()),
+                };
+                selection.update(cx, |s, cx| { *s = Some(actions[next].0); cx.notify(); });
+                window.refresh();
+            });
+        }
+
+        for (index, entry) in self.entries.into_iter().enumerate() {
             match entry {
                 MenuEntry::Separator => {
                     col = col.child(
@@ -166,11 +218,15 @@ impl RenderOnce for MenuList {
                     } else {
                         tokens.text.tertiary
                     };
+                    let keyboard_selected = highlighted == Some(index) && !item.disabled;
                     let checked = item.checked;
                     let disabled = item.disabled;
 
-                    let mut row = div()
-                        .id(item.id)
+                    let mut row = gpui_base::Button::new(item.id)
+                        .focusable(false)
+                        .role(gpui::Role::MenuItem)
+                        .accessibility_label(item.label.clone())
+                        .disabled(item.disabled)
                         .relative()
                         .h(row_h)
                         .px(px(6.0))
@@ -182,7 +238,7 @@ impl RenderOnce for MenuList {
                         .gap(px(12.0))
                         .text_size(tokens.typography.body_sm)
                         .line_height(gpui::relative(1.0))
-                        .text_color(base_fg)
+                        .text_color(if keyboard_selected { on_accent } else { base_fg })
                         .font_weight(if checked {
                             FontWeight::MEDIUM
                         } else {
@@ -193,7 +249,7 @@ impl RenderOnce for MenuList {
                         })
                         .child(interactive_continuous_layer(
                             item_spec,
-                            gpui::transparent_black(),
+                            if keyboard_selected { accent } else { gpui::transparent_black() },
                             accent,
                             disabled,
                             None,
@@ -227,7 +283,7 @@ impl RenderOnce for MenuList {
                                                             && mouse.y <= bounds.bottom() + px(5.0)
                                                             && mouse.x >= bounds.left() - px(10.0)
                                                             && mouse.x <= bounds.left() + px(220.0);
-                                                        let color = if row_hovered {
+                                                        let color = if row_hovered || keyboard_selected {
                                                             on_accent
                                                         } else {
                                                             base_fg
@@ -270,7 +326,7 @@ impl RenderOnce for MenuList {
                                     .relative()
                                     .text_size(tokens.typography.footnote)
                                     .line_height(gpui::relative(1.0))
-                                    .text_color(shortcut_fg)
+                                    .text_color(if keyboard_selected { on_accent } else { shortcut_fg })
                                     .child(sc),
                             )
                         });

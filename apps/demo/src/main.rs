@@ -1417,6 +1417,7 @@ impl DemoApp {
                                     div().w(px(210.0)).child(
                                         TextField::new("demo-search", &self.search_input)
                                             .search()
+                                            .clear_accessibility_label("清除搜索")
                                             .size(ControlSize::Md)
                                             .accessibility_label("搜索任务"),
                                     ),
@@ -1659,6 +1660,7 @@ impl DemoApp {
                                 .size(ControlSize::Md)
                                 .capsule(true)
                                 .clearable(true)
+                                .clear_accessibility_label("清除文本")
                                 .accessibility_label("快速添加任务"),
                         ),
                     )
@@ -2884,6 +2886,10 @@ impl DemoApp {
             .icon("✦")
             .description("输入任务标题与备注，按 Enter 键快速创建，按 Esc 键关闭。")
             .on_confirm(move |window, cx| {
+                let view = enter_entity.read(cx);
+                if view.modal_title_input.read(cx).is_composing() || view.modal_note_input.read(cx).is_composing() {
+                    return false;
+                }
                 enter_entity.update(cx, |this, cx| this.create_from_modal(window, cx));
                 true
             })
@@ -2896,12 +2902,14 @@ impl DemoApp {
                         TextField::new("modal-title-field", &self.modal_title_input)
                             .size(ControlSize::Md)
                             .clearable(true)
+                            .clear_accessibility_label("清除文本")
                             .accessibility_label("任务标题"),
                     )
                     .child(
                         TextField::new("modal-note-field", &self.modal_note_input)
                             .size(ControlSize::Md)
                             .clearable(true)
+                            .clear_accessibility_label("清除文本")
                             .accessibility_label("任务备注"),
                     )
                     .child(tag_picker),

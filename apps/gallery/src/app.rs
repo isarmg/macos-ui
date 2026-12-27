@@ -42,6 +42,8 @@ pub struct GalleryApp {
     combo_input: Entity<InputState>,
     modal_input: Entity<InputState>,
     modal_handle: ModalHandle,
+    app_menu_focus: FocusHandle,
+    demo_menu_focus: FocusHandle,
     list_scroll: ScrollHandle,
     content_scroll: ScrollHandle,
     segmented_demo_value: SharedString,
@@ -167,6 +169,8 @@ impl GalleryApp {
             combo_input,
             modal_input,
             modal_handle: ModalHandle::new(false),
+            app_menu_focus: cx.focus_handle(),
+            demo_menu_focus: cx.focus_handle(),
             list_scroll: ScrollHandle::new(),
             content_scroll: ScrollHandle::new(),
             segmented_demo_value: "mica".into(),
@@ -374,9 +378,11 @@ impl GalleryApp {
             .controls_style(self.controls_style);
 
         if show_in_window_menu {
+            let menu_focus = self.app_menu_focus.clone();
             tb = tb.leading_child(
                 Popover::new("app-menu-popover")
                     .menu_style()
+                    .track_focus(&menu_focus)
                     .anchor(PopoverAnchor::BottomLeft)
                     .trigger(
                         Button::new("app-menu-trigger", "☰")
@@ -391,6 +397,7 @@ impl GalleryApp {
                         let sc_new = new_item_shortcut.clone();
                         let sc_sb = sidebar_shortcut.clone();
                         MenuList::new()
+                            .keyboard_navigation("app-menu-selection", &menu_focus)
                             .min_width(px(210.0))
                             .item(
                                 MenuItem::new("menu-new-doc", "新建条目")
@@ -595,6 +602,7 @@ impl GalleryApp {
             .header(
                 TextField::new("sidebar-search", &self.search_input)
                     .search()
+                    .clear_accessibility_label("清除搜索")
                     .size(ControlSize::Sm)
                     .accessibility_label("搜索文档"),
             )
@@ -1544,6 +1552,7 @@ impl GalleryApp {
                         TextField::new("ime-test-field", &self.ime_input)
                             .size(ControlSize::Md)
                             .clearable(true)
+                            .clear_accessibility_label("清除文本")
                             .accessibility_label("中文 IME 测试输入框"),
                     )
                     .child({
@@ -1557,6 +1566,7 @@ impl GalleryApp {
                                 div().flex_1().child(
                                     TextField::new("demo-search-field", &self.search_input)
                                         .search()
+                                        .clear_accessibility_label("清除搜索")
                                         .size(ControlSize::Sm)
                                         .accessibility_label("搜索框"),
                                 ),
@@ -1919,6 +1929,7 @@ impl GalleryApp {
                     .child(
                         Popover::new("demo-nsmenu-popover")
                             .menu_style()
+                            .track_focus(&self.demo_menu_focus)
                             .anchor(PopoverAnchor::BottomLeft)
                             .trigger(
                                 Button::new("demo-nsmenu-btn", "打开 macOS 27 菜单 ▾")
@@ -1927,6 +1938,7 @@ impl GalleryApp {
                             )
                             .content({
                                 let e_menu = cx.entity().clone();
+                                let menu_focus = self.demo_menu_focus.clone();
                                 move |_, _, cx| {
                                     let pop_e = cx.entity().clone();
                                     let p1 = pop_e.clone();
@@ -1936,6 +1948,7 @@ impl GalleryApp {
                                     let e2 = e_menu.clone();
                                     let e3 = e_menu.clone();
                                     MenuList::new()
+                                        .keyboard_navigation("demo-menu-selection", &menu_focus)
                                         .min_width(px(210.0))
                                         .item(
                                             MenuItem::new("m-open", "打开文件")
@@ -2144,6 +2157,9 @@ impl GalleryApp {
         Modal::new("gallery-create-modal", self.modal_handle.clone(), "新建验收条目")
             .initial_focus(self.modal_input.read(cx).focus_handle(cx))
             .on_confirm(move |window, cx| {
+                if keyboard_entity.read(cx).modal_input.read(cx).is_composing() {
+                    return false;
+                }
                 keyboard_entity.update(cx, |this, cx| this.create_document(window, cx));
                 true
             })
@@ -2158,6 +2174,7 @@ impl GalleryApp {
                         TextField::new("modal-doc-title", &self.modal_input)
                             .size(ControlSize::Md)
                             .clearable(true)
+                            .clear_accessibility_label("清除文本")
                             .accessibility_label("条目名称"),
                     ),
             )

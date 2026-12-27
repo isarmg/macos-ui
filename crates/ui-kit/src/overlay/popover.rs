@@ -6,7 +6,7 @@
 //! and 150ms restrained entrance motion.
 
 use gpui::{
-    Anchor, Animation, AnimationExt, AnyElement, App, Context, ElementId, IntoElement,
+    Anchor, Animation, AnimationExt, AnyElement, App, Context, ElementId, FocusHandle, IntoElement,
     ParentElement, Pixels, RenderOnce, Styled, Window, div, px,
 };
 use gpui_base::{PopoverState, Selectable};
@@ -34,6 +34,7 @@ pub struct Popover {
     anchor: Anchor,
     offset: Pixels,
     surface_style: PopoverSurfaceStyle,
+    tracked_focus: Option<FocusHandle>,
     trigger: Option<TriggerBuilder>,
     content: Option<ContentBuilder>,
 }
@@ -45,6 +46,7 @@ impl Popover {
             anchor: Anchor::BottomLeft,
             offset: px(6.0),
             surface_style: PopoverSurfaceStyle::Popover,
+            tracked_focus: None,
             trigger: None,
             content: None,
         }
@@ -63,6 +65,13 @@ impl Popover {
 
     pub fn offset(mut self, offset: Pixels) -> Self {
         self.offset = offset;
+        self
+    }
+
+    /// Move focus to a caller-owned content control on opening; restore the
+    /// previous focus on dismissal through the platform interaction base.
+    pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
+        self.tracked_focus = Some(focus.clone());
         self
     }
 
@@ -92,6 +101,10 @@ impl RenderOnce for Popover {
         let mut pop = gpui_base::Popover::new(self.id)
             .anchor(self.anchor)
             .offset(self.offset);
+
+        if let Some(focus) = self.tracked_focus {
+            pop = pop.track_focus(&focus);
+        }
 
         if let Some(trigger) = self.trigger {
             pop = pop.trigger_with(trigger);

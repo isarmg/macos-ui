@@ -63,3 +63,9 @@ cargo run -p demo -- --appearance=dark
 ```
 
 两种启动参数仅设定初始主题，窗口内仍可切换。省略参数继续跟随系统。GitHub Actions 在 Linux X11 真实启动 Gallery / Focus Desk，捕获浅色 100%、深色 150%、紧凑窗口以及删除确认弹窗；以实际物理像素比例核验高 DPI，而不缩放截图。macOS / Windows runner 也尝试捕获可见的原生应用窗口，若没有可用桌面或录屏权限则明确报告，不把空白图视作成功。
+
+### 6. 日常输入与菜单交互
+
+自绘菜单需要使用 `Popover::track_focus` 和 `MenuList::keyboard_navigation` 传入同一个焦点句柄；支持 Up/Down 循环、Home/End、Enter/Space，以及 Escape 关闭后恢复焦点。菜单项通过底层可访问按钮公开角色与标签，跳过禁用项及分隔线。文本输入清除按钮预留固定空间，点击清除后回到输入框；创建弹窗的 Enter 回退处理不会提交仍处于 IME marked/composition 状态的文本。
+
+Linux headless 测试通过真实 GPUI event dispatch 与 `EntityInputHandler` UTF-16 接口验证菜单、清除按钮、中日韩和 emoji 的组合提交路径。该测试不等同于在各 OS 实际输入法下检查候选窗口或屏幕阅读器；这些仍需独立人工验证。
