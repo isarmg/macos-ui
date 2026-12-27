@@ -167,8 +167,7 @@ impl RenderOnce for Button {
         let height = grid.snap_even(self.size.scaled_height(text_scale));
         let h_pad = grid.snap(self.size.scaled_horizontal_padding(text_scale));
         let font_sz = self.size.scaled_font_size(text_scale);
-        // Use True Single-Sided G⁴ Continuous Capsule (`β = 22.5°`, `R_tip ≈ 0.495H`, plump 135° nose arc)
-        // across ALL sizes (20/24/28/36pt), never falling back to G¹ semicircles or flat-ended rects.
+        // Unified True Single-Sided G⁴ Continuous Capsule (`β = 40°`).
         let (radius, corner_spec) = match self.radius_override {
             Some(r) => (r, tokens.corner(r)),
             None => (tokens.control_radius(self.size), tokens.capsule_corner(height)),
@@ -182,22 +181,13 @@ impl RenderOnce for Button {
                 } else {
                     tokens.text.secondary
                 };
-                let mut sh = vec![BoxShadow {
-                    color: gpui::Hsla::from(rgba(0x0000001C)),
+                let sh = vec![BoxShadow {
+                    color: gpui::Hsla::from(rgba(0x00000018)),
                     offset: point(px(0.0), px(1.0)),
-                    blur_radius: px(2.5),
-                    spread_radius: px(0.0),
+                    blur_radius: px(1.5),
+                    spread_radius: px(-0.5),
                     inset: false,
                 }];
-                if tokens.control.accent_shadow.a > 0.01 {
-                    sh.push(BoxShadow {
-                        color: tokens.control.accent_shadow,
-                        offset: point(px(0.0), px(1.5)),
-                        blur_radius: px(4.5),
-                        spread_radius: px(-0.5),
-                        inset: false,
-                    });
-                }
                 let layer = interactive_glass_layer(
                     corner_spec,
                     tokens.control.accent_hi,
@@ -272,9 +262,9 @@ impl RenderOnce for Button {
                 };
                 let sh = if is_active {
                     vec![BoxShadow {
-                        color: tokens.control.destructive.opacity(0.24),
-                        offset: point(px(0.0), px(1.5)),
-                        blur_radius: px(4.5),
+                        color: gpui::Hsla::from(rgba(0x00000018)),
+                        offset: point(px(0.0), px(1.0)),
+                        blur_radius: px(1.5),
                         spread_radius: px(-0.5),
                         inset: false,
                     }]

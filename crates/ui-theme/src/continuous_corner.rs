@@ -20,7 +20,7 @@
 //!    - Whenever `t < R` (`1 - t/R > 0`), wall thickness is identically `t` at every angle and
 //!      the offset curve preserves G⁴ continuity automatically.
 
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use gpui::{Bounds, Path, PathBuilder, Pixels, Point, point, px};
 
@@ -33,6 +33,10 @@ pub const APPLE_HARDWARE_G4_SETBACK_RATIO: f64 = 1.82431297;
 
 /// Apple UIKit / PaintCode continuous corner setback ratio `d / R`.
 pub const APPLE_UI_SETBACK_RATIO: f64 = 1.52866483;
+
+/// Unified Apple single-sided G⁴ capsule transition turn angle (`40°`, `R_tip ≈ 0.483H`,
+/// `dx ≈ 0.818H`, `100°` smooth nose cap).
+pub const CAPSULE_G4_BETA_DEG: f64 = 40.0;
 
 /// Number of Hermite cubic Bézier spans per half-transition (max error < 0.0015 px at R=24px).
 const HERMITE_SPANS: usize = 4;
@@ -133,8 +137,8 @@ impl ContinuousCornerSpec {
         }
     }
 
-    /// Builds a **True Single-Sided G⁴ Continuous Capsule** (`0° → β=22.5°` Apple quintic G⁴ lead-in
-    /// joined to a plump `135°` rounded nose cap with `R_tip ≈ 0.495H`, `dx ≈ 0.689H`, and zero
+    /// Builds a **True Single-Sided G⁴ Continuous Capsule** (`0° → β=40°` Apple quintic G⁴ lead-in
+    /// joined to a smooth `100°` rounded nose cap with `R_tip ≈ 0.483H`, `dx ≈ 0.818H`, and zero
     /// flat vertical wall) for a pill of height `height`.
     ///
     /// Scale-invariant across **every** control size (`20pt`, `24pt`, `28pt`, `36pt`): smooth
@@ -206,6 +210,22 @@ impl ContinuousCornerSpec {
     pub fn build_fill_path(self, bounds: Bounds<Pixels>) -> Option<Path> {
         let mut builder = PathBuilder::fill();
         self.trace_into(&mut builder, bounds, 0.0);
+        builder.build().ok()
+    }
+
+    /// Builds a closed GPUI filled vector [`Path`] inside `bounds` where each of the four
+    /// corners (`tl`, `tr`, `br`, `bl`) independently follows either the exact Apple G⁴
+    /// continuous curve (`true`) or a sharp 90° corner (`false`).
+    pub fn build_corners_fill_path(
+        self,
+        bounds: Bounds<Pixels>,
+        tl: bool,
+        tr: bool,
+        br: bool,
+        bl: bool,
+    ) -> Option<Path> {
+        let mut builder = PathBuilder::fill();
+        self.trace_corners_into(&mut builder, bounds, 0.0, [tr, br, bl, tl]);
         builder.build().ok()
     }
 
@@ -303,22 +323,60 @@ impl ContinuousCornerSpec {
             trace_true_g4_capsule(builder, bounds, self, extra_stroke_inset);
             return;
         }
-        let Some(geom) = ResolvedCornerGeometry::resolve(bounds, self, extra_stroke_inset) else {
-            return;
-        };
+        self.trace_corners_into(builder, bounds, extra_stroke_inset, [true, true, true, true]);
+    }
 
-        // Precompute the top-right 90° corner as a list of cubic Bézier segments in canonical
-        // corner-local coordinates `(dx, dy)` measured *inward* from the virtual sharp outer corner:
-        //   dx = distance inward from the right outer edge (at tangent A: dx = setback, dy = total_offset)
-        //   dy = distance inward from the top outer edge   (at tangent B: dx = total_offset, dy = setback)
-        // Because all 4 corners are exact 90° rotations of this single canonical corner,
-        // we compute the G⁴ integral ONCE per paint and rotate 4×!
-        let (start_inward, segs) = geom.build_canonical_corner_beziers();
-
+    /// Traces a closed rectangle with per-corner G⁴ rounding in clockwise order `[TR, BR, BL, TL]`.
+    fn trace_corners_into(
+        self,
+        builder: &mut PathBuilder,
+        bounds: Bounds<Pixels>,
+        extra_stroke_inset: f64,
+        rounded: [bool; 4],
+    ) {
         let left = f32::from(bounds.left()) as f64;
         let right = f32::from(bounds.right()) as f64;
         let top = f32::from(bounds.top()) as f64;
         let bottom = f32::from(bounds.bottom()) as f64;
+        if right <= left || bottom <= top {
+            return;
+        }
+
+        let any_rounded = rounded.iter().any(|&r| r);
+        let geom = if any_rounded && f32::from(self.radius) > 0.01 {
+            // [TR, BR, BL, TL]
+            let both_horiz = (rounded[3] && rounded[0]) || (rounded[2] && rounded[1]);
+            let both_vert = (rounded[3] && rounded[2]) || (rounded[0] && rounded[1]);
+            ResolvedCornerGeometry::resolve_with_symmetry(
+                bounds,
+                self,
+                extra_stroke_inset,
+                both_horiz,
+                both_vert,
+            )
+        } else {
+            None
+        };
+
+        let Some(geom) = geom else {
+            let inset = (f32::from(self.normal_offset) as f64 + extra_stroke_inset).max(0.0);
+            let l = (left + inset) as f32;
+            let r = (right - inset) as f32;
+            let t = (top + inset) as f32;
+            let b = (bottom - inset) as f32;
+            if r <= l || b <= t {
+                return;
+            }
+            builder.move_to(point(px(l), px(t)));
+            builder.line_to(point(px(r), px(t)));
+            builder.line_to(point(px(r), px(b)));
+            builder.line_to(point(px(l), px(b)));
+            builder.close();
+            return;
+        };
+
+        let (start_inward, segs) = geom.build_canonical_corner_beziers();
+        let inset = geom.offset;
 
         // Helper mapping canonical corner-local `(inward_along_incoming, inward_perp)` to each
         // of the 4 corners clockwise:
@@ -336,17 +394,28 @@ impl ContinuousCornerSpec {
             point(px(x as f32), px(y as f32))
         };
 
-        builder.move_to(map_corner(0, start_inward));
-        for corner in 0..4 {
-            if corner > 0 {
-                builder.line_to(map_corner(corner, start_inward));
-            }
-            for &(c1, c2, end) in &segs {
-                builder.cubic_bezier_to(
-                    map_corner(corner, end),
-                    map_corner(corner, c1),
-                    map_corner(corner, c2),
-                );
+        for (corner, &is_rounded) in rounded.iter().enumerate() {
+            if is_rounded {
+                let start = map_corner(corner, start_inward);
+                if corner == 0 {
+                    builder.move_to(start);
+                } else {
+                    builder.line_to(start);
+                }
+                for &(c1, c2, end) in &segs {
+                    builder.cubic_bezier_to(
+                        map_corner(corner, end),
+                        map_corner(corner, c1),
+                        map_corner(corner, c2),
+                    );
+                }
+            } else {
+                let sharp = map_corner(corner, (inset, inset));
+                if corner == 0 {
+                    builder.move_to(sharp);
+                } else {
+                    builder.line_to(sharp);
+                }
             }
         }
         builder.close();
@@ -431,6 +500,16 @@ impl ResolvedCornerGeometry {
         spec: ContinuousCornerSpec,
         extra_stroke_inset: f64,
     ) -> Option<Self> {
+        Self::resolve_with_symmetry(bounds, spec, extra_stroke_inset, true, true)
+    }
+
+    fn resolve_with_symmetry(
+        bounds: Bounds<Pixels>,
+        spec: ContinuousCornerSpec,
+        extra_stroke_inset: f64,
+        both_horiz: bool,
+        both_vert: bool,
+    ) -> Option<Self> {
         let w = f32::from(bounds.size.width) as f64;
         let h = f32::from(bounds.size.height) as f64;
         let offset = (f32::from(spec.normal_offset) as f64 + extra_stroke_inset).max(0.0);
@@ -441,7 +520,9 @@ impl ResolvedCornerGeometry {
             return None;
         }
 
-        let half_min = 0.5 * w.min(h);
+        let h_budget = if both_horiz { 0.5 * w } else { w };
+        let v_budget = if both_vert { 0.5 * h } else { h };
+        let half_min = h_budget.min(v_budget);
         let mut radius = (f32::from(spec.radius) as f64).clamp(0.0, half_min);
         let mut af = spec.curve.arc_fraction();
 
@@ -664,15 +745,13 @@ fn resolve_true_g4_capsule(
         .unwrap_or(hw);
     // Target single-sided G⁴ turn angle:
     // - Circular: 0° (standard G¹ semicircle baseline: R_tip = 0.500H, dx = 0.500H, 180° nose arc)
-    // - AppleUi:  22.5° (plump Apple G⁴ capsule: R_tip = 0.495H, dx = 0.689H, 135° nose arc —
-    //                    strict G⁴ zero-crease join with zero almond/pointy pinch on 20pt/24pt pills!)
-    // - AppleHardwareG4: 30° (deeper G⁴ shoulder: R_tip = 0.490H, dx = 0.747H, 120° nose arc)
+    // - AppleUi / AppleHardwareG4: unified 40° smooth G⁴ shoulder (R_tip = 0.483H, dx = 0.818H,
+    //   100° nose arc — visibly smooth straight-to-curve G⁴ ramp while keeping circular knobs concentric)
     let mut beta = match spec.curve {
         CornerCurve::Circular => 0.0,
-        CornerCurve::AppleUi => FRAC_PI_8,
-        CornerCurve::AppleHardwareG4 => FRAC_PI_6,
+        CornerCurve::AppleUi | CornerCurve::AppleHardwareG4 => CAPSULE_G4_BETA_DEG.to_radians(),
         CornerCurve::CustomG4 { arc_fraction } => {
-            (1.0 - (arc_fraction as f64).clamp(0.0, 1.0)) * FRAC_PI_6
+            (1.0 - (arc_fraction as f64).clamp(0.0, 1.0)) * CAPSULE_G4_BETA_DEG.to_radians()
         }
     };
 

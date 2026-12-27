@@ -4,10 +4,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, PathBuilder,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point, px,
+    App, Bounds, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    PathBuilder, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div,
+    point, px, size,
 };
-use ui_theme::{ActiveThemeExt, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
 
 use crate::surface::liquid_glass_layer;
 
@@ -60,10 +61,20 @@ impl RenderOnce for ToastBanner {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
+        // Snap pad and icon size to exact integer physical pixels so top == bottom == left == 45°
+        // normal distance at 100% / 125% / 150% / 200% DPI with zero fractional rounding drift.
+        let pad = grid.snap(px(10.0));
+        let icon_size = grid.snap_even(px(36.0));
+        let banner_h = icon_size + pad * 2.0;
         let radius = px(18.0);
         let spec = tokens.corner(radius);
-        let icon_r = RadiusScale::app_icon(px(36.0));
-        let icon_spec = tokens.corner(icon_r);
+        // Exact inward normal-offset G⁴ curve matching the outer banner's `18px` contour.
+        // Adding `hairline` aligns the icon's outer edge at exact uniform distance from the
+        // banner's inner border edge across straight edges AND 45° corners.
+        let icon_spec = spec.inset(pad);
+        let icon_fill = tokens.control.accent;
+        let icon_outer_rim = tokens.glass.platter_outer_rim;
+        let icon_specular = tokens.text.on_accent.opacity(0.55);
         let hover_bg = tokens.control.fill_ghost_hover;
         let x_color = tokens.text.tertiary;
 
@@ -71,36 +82,62 @@ impl RenderOnce for ToastBanner {
         let mut content = div()
             .relative()
             .w_full()
-            .p(px(10.0))
+            .h(banner_h)
+            .p(pad)
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(10.0))
-            // Leading macOS App Icon rendered as true G⁴ continuous squircle (0.2237×S -> 8pt + 10pt = 18pt!)
+            .gap(pad)
+            // Leading macOS App Icon rendered via exact inward normal offset (`spec.inset(pad)`)
             .child(
                 div()
                     .relative()
-                    .w(px(36.0))
-                    .h(px(36.0))
+                    .w(icon_size)
+                    .h(icon_size)
                     .flex_shrink_0()
-                    .rounded(icon_r)
                     .flex()
                     .items_center()
                     .justify_center()
                     .text_size(tokens.typography.title3)
                     .text_color(tokens.text.on_accent)
-                    .child(liquid_glass_layer(
-                        icon_spec,
-                        tokens.control.accent,
-                        tokens.text.on_accent.opacity(0.28),
-                        tokens.glass.platter_outer_rim,
-                        tokens.text.on_accent.opacity(0.55),
-                        tokens.text.on_accent.opacity(0.10),
-                        hairline,
-                    ))
+                    .child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, _| {
+                                let outer_bounds = Bounds {
+                                    origin: point(bounds.origin.x - pad, bounds.origin.y - pad),
+                                    size: size(
+                                        bounds.size.width + pad * 2.0,
+                                        bounds.size.height + pad * 2.0,
+                                    ),
+                                };
+                                if let Some(fill_path) = icon_spec.build_fill_path(outer_bounds) {
+                                    window.paint_path(fill_path, icon_fill);
+                                }
+                                if icon_outer_rim.a > 0.001
+                                    && let Some(rim_path) =
+                                        icon_spec.build_stroke_path(outer_bounds, hairline)
+                                {
+                                    window.paint_path(rim_path, icon_outer_rim);
+                                }
+                                if icon_specular.a > 0.001
+                                    && let Some(inner_path) = icon_spec.build_inset_stroke_path(
+                                        outer_bounds,
+                                        hairline,
+                                        hairline,
+                                    )
+                                {
+                                    let inner_alpha = (icon_specular.a * 0.38).min(0.65);
+                                    window.paint_path(inner_path, icon_specular.opacity(inner_alpha));
+                                }
+                            },
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
                     .child(div().relative().child(self.badge_glyph)),
             )
-            // Text block
+            // Text block (strict single-line truncation so banner stays 56px tall & equidistant)
             .child(
                 div()
                     .flex_1()
@@ -117,6 +154,11 @@ impl RenderOnce for ToastBanner {
                             .gap(px(8.0))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
                                     .text_size(tokens.typography.body_sm)
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(tokens.text.primary)
@@ -124,6 +166,7 @@ impl RenderOnce for ToastBanner {
                             )
                             .child(
                                 div()
+                                    .flex_shrink_0()
                                     .text_size(tokens.typography.caption1)
                                     .text_color(tokens.text.tertiary)
                                     .child(self.timestamp),
@@ -131,6 +174,10 @@ impl RenderOnce for ToastBanner {
                     )
                     .child(
                         div()
+                            .w_full()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
                             .text_size(tokens.typography.caption)
                             .text_color(tokens.text.secondary)
                             .child(self.body),

@@ -1,8 +1,9 @@
-//! macOS 27 `Slider` with continuous pointer drag and crisp flat G⁴ capsule thumb.
+//! macOS 27 `Slider` with continuous pointer drag and plump 40° G⁴ continuous capsule thumb.
 //!
 //! Signature macOS 27 geometry & behavior:
-//! - Slim `4px` full-capsule track with active Accent fill (desaturates cleanly when Inactive)
-//! - Crisp flat `24×15px` DPI-snapped G⁴ continuous capsule thumb (zero translucent jelly overhang)
+//! - Slim even-DPI-snapped full-capsule track with active Accent fill (desaturates cleanly when Inactive)
+//! - Plump `~30×18.5pt` DPI-snapped 40° G⁴ continuous capsule thumb (`W ≈ 1.68×H`, short flat crown,
+//!   taller grip profile, zero crease at straight-to-curve transitions)
 //! - Full continuous pointer tracking (`on_mouse_down` + `on_mouse_move` while left button held)
 //!   computed directly against exact laid-out track bounds, with automatic tick snapping when
 //!   `.ticks(count)` is enabled.
@@ -14,7 +15,7 @@ use gpui::{
     App, Bounds, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
     RenderOnce, SharedString, Styled, Window, canvas, div, prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
 
 use crate::surface::{continuous_layer, interactive_glass_layer, liquid_glass_layer};
 
@@ -98,12 +99,18 @@ impl RenderOnce for Slider {
         let hairline = grid.hairline();
 
         let value = self.value.clamp(0.0, 1.0);
-        let thumb_w_px = grid.snap(px(24.0));
-        let thumb_h_px = grid.snap_even(px(15.0));
-        let thumb_w: f32 = thumb_w_px.into();
+        // Plump, taller 40° G⁴ continuous capsule thumb with a shorter straight crown (`W ≈ 1.68×H`):
+        // - 100% DPI: 30×18px, 125% DPI: 40×24px (32×19.2pt), 150% DPI: 48×28px
+        // - Full unclamped β = 40° G⁴ shoulder transition with compact ~0.6–1.5pt flat top/bottom
+        //   crown and exact even-pixel centering over the even-pixel track.
+        let thumb_h_px = grid.snap_even(px(18.5));
         let thumb_h: f32 = thumb_h_px.into();
-        let thumb_radius = RadiusScale::capsule(thumb_h_px);
+        let thumb_w_px = grid.snap_even(px(thumb_h * 1.68));
+        let thumb_w: f32 = thumb_w_px.into();
+        let thumb_radius = px(thumb_h * 0.5);
         let thumb_spec = tokens.capsule_corner(thumb_h_px);
+        let track_h_px = grid.snap_even(px(4.5));
+        let track_radius = px(f32::from(track_h_px) * 0.5);
         let tick_count = self.ticks;
         let disabled = self.disabled;
 
@@ -163,7 +170,7 @@ impl RenderOnce for Slider {
                     .id(self.id.clone())
                     .relative()
                     .w_full()
-                    .h(px(24.0))
+                    .h(px(26.0))
                     .flex()
                     .items_center()
                     .when(!disabled, |el| el.cursor_pointer())
@@ -178,14 +185,14 @@ impl RenderOnce for Slider {
                         .absolute()
                         .inset_0(),
                     )
-                    // Base 4px true G⁴ capsule track + active Accent fill
+                    // Base even-DPI-snapped true G⁴ capsule track + active Accent fill
                     .child({
-                        let track_spec = tokens.capsule_corner(px(4.0));
+                        let track_spec = tokens.capsule_corner(track_h_px);
                         div()
                             .relative()
                             .w_full()
-                            .h(px(4.0))
-                            .rounded(px(2.0))
+                            .h(track_h_px)
+                            .rounded(track_radius)
                             .overflow_hidden()
                             .child(continuous_layer(
                                 track_spec,
@@ -198,7 +205,7 @@ impl RenderOnce for Slider {
                                     .relative()
                                     .h_full()
                                     .w(gpui::relative(value))
-                                    .rounded(px(2.0))
+                                    .rounded(track_radius)
                                     .child(continuous_layer(
                                         track_spec,
                                         Some(tokens.control.accent),
@@ -207,7 +214,7 @@ impl RenderOnce for Slider {
                                     )),
                             )
                     })
-                    // Elongated macOS 27 Liquid Glass pill thumb (28×16px) with refractive hover/press morph
+                    // Plump 40° G⁴ continuous Liquid Glass capsule thumb with refractive hover/press morph
                     .child(
                         div()
                             .absolute()

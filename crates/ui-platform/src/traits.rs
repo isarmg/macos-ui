@@ -85,6 +85,18 @@ pub trait PlatformAdapter: Send + Sync + 'static {
         is_active: bool,
     ) -> MaterialResolution;
 
+    /// Switches `window` into a fully transparent frameless surface (disabling OS DWM borders,
+    /// rounding, and rectangular drop shadows on Windows 11) so the application can GPU-draw its
+    /// own Apple G⁴ continuous-corner window silhouette and drop shadows.
+    fn apply_transparent_custom_frame(
+        &self,
+        _window: &mut Window,
+        _is_dark: bool,
+        _is_active: bool,
+    ) -> bool {
+        false
+    }
+
     /// Formats a logical shortcut for GPUI `KeyBinding` syntax (`"ctrl-k"` vs `"cmd-k"`).
     fn format_gpui_keystroke(&self, shortcut: &LogicalShortcut) -> String;
 

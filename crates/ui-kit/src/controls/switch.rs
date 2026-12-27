@@ -12,7 +12,9 @@ use gpui::{
     Animation, AnimationExt, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
     ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, MotionCurve, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{
+    ActiveThemeExt, ContinuousCornerSpec, CornerCurve, MotionCurve, PhysicalPixelGrid, RadiusScale,
+};
 
 use crate::focus::apply_focus_ring;
 use crate::surface::{continuous_layer, interactive_glass_layer};
@@ -73,25 +75,24 @@ impl RenderOnce for Switch {
         let hairline = grid.hairline();
 
         let inset = grid.snap(px(2.0));
-        let (track_w, track_h, thumb_w, thumb_h) = if self.compact {
-            let h = grid.snap_even(px(17.0));
-            let th = px(f32::from(h) - 2.0 * f32::from(inset));
-            (grid.snap(px(32.0)), h, grid.snap(px(18.0)), th)
+        // Wide enough for full unclamped 40° G⁴ capsule shoulders (`min W ≈ 1.635 * H`), paired with a true circular white knob.
+        let (track_w, track_h, thumb_d) = if self.compact {
+            let h = grid.snap_even(px(18.0));
+            let d = px(f32::from(h) - 2.0 * f32::from(inset));
+            (grid.snap(px(36.0)), h, d)
         } else {
             let h = grid.snap_even(px(20.0));
-            let th = px(f32::from(h) - 2.0 * f32::from(inset));
-            (grid.snap(px(38.0)), h, grid.snap(px(22.0)), th)
+            let d = px(f32::from(h) - 2.0 * f32::from(inset));
+            (grid.snap(px(40.0)), h, d)
         };
 
         let track_radius = RadiusScale::capsule(track_h);
-        let thumb_radius = RadiusScale::capsule(thumb_h);
-        let shared_w = px(f32::from(thumb_w) + 2.0 * f32::from(inset));
-        let track_spec = tokens
-            .capsule_corner(track_h)
-            .with_shared_capsule_width(shared_w);
-        let thumb_spec = tokens
-            .concentric_capsule_corner(track_h, inset)
-            .with_shared_capsule_width(shared_w);
+        let thumb_w = thumb_d;
+        let thumb_h = thumb_d;
+        let thumb_radius = px(f32::from(thumb_d) * 0.5);
+        // Unified unclamped 40° G⁴ continuous capsule track + true circular white knob.
+        let track_spec = tokens.capsule_corner(track_h);
+        let thumb_spec = ContinuousCornerSpec::new(thumb_radius, CornerCurve::Circular);
 
         let track_bg = if self.checked {
             tokens.glass.switch_on_bg

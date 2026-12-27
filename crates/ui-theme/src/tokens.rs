@@ -343,8 +343,8 @@ impl ThemeTokens {
         ContinuousCornerSpec::new(radius, self.corner_curve)
     }
 
-    /// Builds a **True Single-Sided G⁴ Continuous Capsule** (`β = 22.5°`, `R_tip ≈ 0.495H`,
-    /// `dx ≈ 0.689H`, plump `135°` nose arc) for all capsule controls (`20 / 24 / 28 / 36pt`).
+    /// Builds a **True Single-Sided G⁴ Continuous Capsule** (`β = 40°`, `R_tip ≈ 0.483H`,
+    /// `dx ≈ 0.818H`, `100°` nose arc) for all capsule controls (`20 / 24 / 28 / 36pt`).
     pub fn capsule_corner(&self, height: Pixels) -> ContinuousCornerSpec {
         ContinuousCornerSpec::continuous_capsule(height, self.corner_curve)
     }

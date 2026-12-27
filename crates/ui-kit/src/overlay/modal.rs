@@ -5,13 +5,13 @@
 //! G⁴ App Icon squircle, dual-corner 135°/315° specular rim, and restrained 180ms reveal motion.
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, ElementId, FocusHandle, FontWeight,
+    Animation, AnimationExt, AnyElement, App, Bounds, ElementId, FocusHandle, FontWeight,
     InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled,
-    Window, div, prelude::FluentBuilder, px,
+    Window, canvas, div, point, prelude::FluentBuilder, px, size,
 };
-use ui_theme::{ActiveThemeExt, MotionCurve, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, MotionCurve, PhysicalPixelGrid};
 
-use crate::surface::{l2_elevated_panel, liquid_glass_layer};
+use crate::surface::l2_elevated_panel;
 
 pub use gpui_base::DialogHandle as ModalHandle;
 
@@ -94,19 +94,26 @@ impl RenderOnce for Modal {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let icon_r = RadiusScale::app_icon(px(42.0));
-        let icon_spec = tokens.corner(icon_r);
+        // Snap padding and icon size to exact physical pixels for 0px drift at 125%/150% DPI.
+        let modal_pad = grid.snap(px(12.0));
+        let header_pad = grid.snap(px(4.0));
+        let icon_inset = modal_pad + header_pad;
+        let icon_size = grid.snap_even(px(42.0));
+        let icon_spec = tokens.corner(tokens.radius.modal).inset(icon_inset);
+        let icon_fill = tokens.control.accent;
+        let icon_outer_rim = tokens.glass.platter_outer_rim;
+        let icon_specular = tokens.text.on_accent.opacity(0.55);
 
         let inner = div()
             .w(grid.snap(self.width))
-            .p(px(12.0))
+            .p(modal_pad)
             .flex()
             .flex_col()
-            .gap(px(12.0))
+            .gap(modal_pad)
             .child(
                 div()
-                    .px(px(4.0))
-                    .pt(px(4.0))
+                    .px(header_pad)
+                    .pt(header_pad)
                     .flex()
                     .flex_row()
                     .items_start()
@@ -115,24 +122,58 @@ impl RenderOnce for Modal {
                         row.child(
                             div()
                                 .relative()
-                                .w(px(42.0))
-                                .h(px(42.0))
+                                .w(icon_size)
+                                .h(icon_size)
                                 .flex_shrink_0()
-                                .rounded(icon_r)
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .text_size(tokens.typography.title2)
                                 .text_color(tokens.text.on_accent)
-                                .child(liquid_glass_layer(
-                                    icon_spec,
-                                    tokens.control.accent,
-                                    tokens.text.on_accent.opacity(0.30),
-                                    tokens.glass.platter_outer_rim,
-                                    tokens.text.on_accent.opacity(0.55),
-                                    tokens.text.on_accent.opacity(0.10),
-                                    hairline,
-                                ))
+                                .child(
+                                    canvas(
+                                        |_, _, _| (),
+                                        move |bounds, _, window, _| {
+                                            let outer_bounds = Bounds {
+                                                origin: point(
+                                                    bounds.origin.x - icon_inset,
+                                                    bounds.origin.y - icon_inset,
+                                                ),
+                                                size: size(
+                                                    bounds.size.width + icon_inset * 2.0,
+                                                    bounds.size.height + icon_inset * 2.0,
+                                                ),
+                                            };
+                                            if let Some(fill_path) =
+                                                icon_spec.build_fill_path(outer_bounds)
+                                            {
+                                                window.paint_path(fill_path, icon_fill);
+                                            }
+                                            if icon_outer_rim.a > 0.001
+                                                && let Some(rim_path) = icon_spec
+                                                    .build_stroke_path(outer_bounds, hairline)
+                                            {
+                                                window.paint_path(rim_path, icon_outer_rim);
+                                            }
+                                            if icon_specular.a > 0.001
+                                                && let Some(inner_path) = icon_spec
+                                                    .build_inset_stroke_path(
+                                                        outer_bounds,
+                                                        hairline,
+                                                        hairline,
+                                                    )
+                                            {
+                                                let a = (icon_specular.a * 0.38).min(0.65);
+                                                window.paint_path(
+                                                    inner_path,
+                                                    icon_specular.opacity(a),
+                                                );
+                                            }
+                                        },
+                                    )
+                                    .absolute()
+                                    .inset_0(),
+                                )
                                 .child(div().relative().child(glyph)),
                         )
                     })

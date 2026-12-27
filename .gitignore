@@ -1,3 +1,9 @@
 /target/
 /dist/
 .DS_Store
+
+# Local Apple / third-party font binaries (not redistributed in git)
+/assets/fonts/*.otf
+/assets/fonts/*.ttf
+/assets/fonts/*.ttc
+/assets/fonts/*.woff2

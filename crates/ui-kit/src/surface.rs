@@ -217,7 +217,7 @@ pub fn scroll_edge_overlay(tokens: &ThemeTokens, height: Pixels) -> AnyElement {
 }
 
 /// macOS 27 cohesive Liquid Glass toolbar platter grouping related toolbar controls onto
-/// one unified True Single-Sided G⁴ Continuous Capsule slab (`β = 22.5°`, plump 135° nose arc).
+/// one unified True Single-Sided G⁴ Continuous Capsule slab (`β = 40°`, smooth `100°` nose arc).
 pub fn glass_platter(tokens: &ThemeTokens, grid: PhysicalPixelGrid, height: Pixels) -> Div {
     let hairline = grid.hairline();
     let radius = ui_theme::RadiusScale::capsule(height);

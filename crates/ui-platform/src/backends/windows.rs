@@ -17,10 +17,11 @@ use gpui::{App, TitlebarOptions, Window, WindowBackgroundAppearance, px};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{ERROR_SUCCESS, HWND};
 use windows::Win32::Graphics::Dwm::{
-    DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE, DWMWA_BORDER_COLOR,
+    DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE, DWMNCRP_DISABLED,
+    DWMNCRP_USEWINDOWSTYLE, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY,
     DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_ROUND, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW,
-    DwmSetWindowAttribute,
+    DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW,
+    DWMSBT_TRANSIENTWINDOW, DwmSetWindowAttribute,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -107,6 +108,55 @@ impl PlatformAdapter for Windows11Backend {
         }
     }
 
+    fn apply_transparent_custom_frame(
+        &self,
+        window: &mut Window,
+        is_dark: bool,
+        _is_active: bool,
+    ) -> bool {
+        window.set_background_appearance(WindowBackgroundAppearance::Transparent);
+        extract_hwnd(window).is_some_and(|hwnd| {
+            let dark_flag = BOOL::from(is_dark);
+            let backdrop_none: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_NONE;
+            let no_round: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND;
+            let border_none: u32 = DWMWA_COLOR_NONE;
+            let ncrp_disabled: u32 = DWMNCRP_DISABLED.0 as u32;
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE,
+                    (&dark_flag as *const BOOL).cast::<c_void>(),
+                    size_of::<BOOL>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_SYSTEMBACKDROP_TYPE,
+                    (&backdrop_none as *const DWM_SYSTEMBACKDROP_TYPE).cast::<c_void>(),
+                    size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_WINDOW_CORNER_PREFERENCE,
+                    (&no_round as *const DWM_WINDOW_CORNER_PREFERENCE).cast::<c_void>(),
+                    size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_BORDER_COLOR,
+                    (&border_none as *const u32).cast::<c_void>(),
+                    size_of::<u32>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_NCRENDERING_POLICY,
+                    (&ncrp_disabled as *const u32).cast::<c_void>(),
+                    size_of::<u32>() as u32,
+                );
+            }
+            true
+        })
+    }
+
     fn format_gpui_keystroke(&self, shortcut: &LogicalShortcut) -> String {
         format_ctrl_style_keystroke(shortcut)
     }
@@ -166,9 +216,16 @@ fn apply_dwm_attributes(
     is_dark: bool,
     is_active: bool,
 ) -> windows::core::Result<()> {
-    // 1. Sync immersive dark mode (window shadow, system context menu, titlebar caption theme).
+    // 1. Restore default DWM non-client rendering policy & sync immersive dark mode.
+    let ncrp_default: u32 = DWMNCRP_USEWINDOWSTYLE.0 as u32;
     let dark_flag = BOOL::from(is_dark);
     unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY,
+            (&ncrp_default as *const u32).cast::<c_void>(),
+            size_of::<u32>() as u32,
+        );
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,

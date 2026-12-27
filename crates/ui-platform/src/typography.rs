@@ -40,6 +40,7 @@ impl FontStack {
                 ".SystemUIFont".into(),
                 // Safety net if Apple fonts are neither installed nor placed in assets/fonts/
                 "Segoe UI Variable Text".into(),
+                "Noto Sans SC".into(),
                 "Microsoft YaHei UI".into(),
                 "Noto Sans CJK SC".into(),
             ],
@@ -49,6 +50,7 @@ impl FontStack {
                 "Menlo".into(),
                 "Cascadia Mono".into(),
                 "Consolas".into(),
+                "Noto Sans SC".into(),
                 "Microsoft YaHei UI".into(),
                 "Noto Sans CJK SC".into(),
             ],
