@@ -64,10 +64,11 @@ mod tests {
     fn current_backend_exposes_valid_font_stack_and_insets() {
         let backend = current_backend();
         let stack = backend.font_stack();
-        assert_eq!(stack, crate::typography::FontStack::apple_unified());
-        assert_eq!(stack.ui_sans.as_ref(), "SF Pro Text");
-        assert_eq!(stack.ui_display.as_ref(), "SF Pro Display");
-        assert_eq!(stack.mono.as_ref(), "SF Mono");
+        assert_eq!(stack, crate::typography::FontStack::portable_unified());
+        assert_eq!(stack.ui_sans.as_ref(), "Open Sans");
+        assert_eq!(stack.ui_display.as_ref(), "Open Sans");
+        assert_eq!(stack.mono.as_ref(), "Noto Sans Mono");
+        assert_eq!(stack.ui_sans_fallbacks.first().map(String::as_str), Some("Noto Sans CJK SC"));
         assert!(stack.ui_sans_fallbacks.iter().any(|f| f == "PingFang SC"));
         let mac_stack = macos::MacosBackend.font_stack();
         assert_eq!(stack, mac_stack);

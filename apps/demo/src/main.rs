@@ -679,7 +679,7 @@ impl DemoApp {
             TaskItem {
                 id: 4,
                 title: "生成独立 Windows 11 Release 可执行文件".into(),
-                note: "已内嵌 Apple 官方 SF Pro Text / SF Pro Display / SF Mono 字体，支持 100%/125%/150% DPI 清晰渲染。".into(),
+                note: "内嵌 Open Sans / Noto Sans Mono 开源字体；中文优先使用 Noto Sans CJK SC。".into(),
                 tag: FinderTagColor::Green,
                 completed: true,
                 pinned: false,

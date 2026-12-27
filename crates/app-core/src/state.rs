@@ -88,7 +88,7 @@ impl Default for AppState {
             DocumentItem {
                 id: 4,
                 title: "Apple 统一字体栈与中文 IME 候选框".into(),
-                subtitle: "全平台统一 SF Pro Text / SF Pro Display / PingFang SC / SF Mono 与预编辑态".into(),
+                subtitle: "内嵌开源字体与统一中文回退策略、输入法预编辑态".into(),
                 badge: "IME".into(),
             },
             DocumentItem {

@@ -175,7 +175,7 @@ impl PlatformAdapter for Windows11Backend {
     }
 
     fn font_stack(&self) -> FontStack {
-        FontStack::apple_unified()
+        FontStack::portable_unified()
     }
 
     fn scroll_profile(&self) -> ScrollProfile {

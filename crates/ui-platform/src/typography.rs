@@ -1,29 +1,58 @@
-//! Unified Apple HIG typography stack (`SF Pro Text` / `SF Pro Display` / `PingFang SC` / `SF Mono`)
-//! shared consistently across Windows 11, macOS, and Linux/Web, plus automatic local/embedded font
-//! registration into GPUI's `TextSystem`.
+//! Portable UI typography and optional application-supplied font registration.
+//! The bundled default is open source; an explicit Apple font stack remains available.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use gpui::{App, Font, FontFallbacks, SharedString};
 
-/// Unified Apple font stack consumed by `ui-theme`, `ui-kit`, and `WindowShell` on every OS.
+/// Semantic font stack consumed by `ui-theme`, `ui-kit`, and `WindowShell`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontStack {
-    /// Primary Latin UI optical text family (`< 20pt`: `"SF Pro Text"`).
+    /// Primary Latin UI text family.
     pub ui_sans: SharedString,
-    /// Primary Latin UI optical display family (`>= 20pt`: `"SF Pro Display"`).
+    /// Primary Latin UI display family.
     pub ui_display: SharedString,
     /// Ordered Apple-first fallback chain (`SF Pro` -> `PingFang SC` -> `Hiragino Sans GB` -> OS safety fallbacks).
     pub ui_sans_fallbacks: Vec<String>,
-    /// Primary monospace family (`"SF Mono"`).
+    /// Primary monospace family.
     pub mono: SharedString,
     /// Ordered monospace fallbacks.
     pub mono_fallbacks: Vec<String>,
 }
 
 impl FontStack {
-    /// Official unified Apple HIG font stack used across **all** platforms (Windows 11, macOS, Linux).
+    /// Default cross-platform family; Latin and monospace files are built into ui-platform.
+    /// Prefer Noto Sans CJK SC where installed, then native CJK glyph coverage.
+    pub fn portable_unified() -> Self {
+        Self {
+            ui_sans: "Open Sans".into(),
+            ui_display: "Open Sans".into(),
+            ui_sans_fallbacks: vec![
+                "Noto Sans CJK SC".into(),
+                "Noto Sans SC".into(),
+                "PingFang SC".into(),
+                "Microsoft YaHei UI".into(),
+                "Hiragino Sans GB".into(),
+                "Noto Sans".into(),
+                "Segoe UI".into(),
+                "Arial".into(),
+                "DejaVu Sans".into(),
+            ],
+            mono: "Noto Sans Mono".into(),
+            mono_fallbacks: vec![
+                "Noto Sans CJK SC".into(),
+                "Noto Sans SC".into(),
+                "PingFang SC".into(),
+                "Microsoft YaHei UI".into(),
+                "Menlo".into(),
+                "Consolas".into(),
+                "DejaVu Sans Mono".into(),
+            ],
+        }
+    }
+
+    /// Optional Apple-style stack for applications that have permission to use these fonts.
     ///
     /// Prioritizes genuine Apple typefaces (`SF Pro Text`, `SF Pro Display`, `SF Pro`, `PingFang SC`,
     /// `Hiragino Sans GB`, `SF Mono`) loaded either from the OS or from bundled `assets/fonts/`,
@@ -65,7 +94,7 @@ impl FontStack {
         FontFallbacks::from_fonts(self.mono_fallbacks.clone())
     }
 
-    /// Ready-to-use GPUI `Font` for standard UI text (`< 20pt`, `SF Pro Text` + `PingFang SC`).
+    /// Ready-to-use GPUI `Font` for standard UI text.
     pub fn ui_font(&self) -> Font {
         Font {
             family: self.ui_sans.clone(),
@@ -74,7 +103,7 @@ impl FontStack {
         }
     }
 
-    /// Ready-to-use GPUI `Font` for Apple Display titles (`>= 20pt`, `SF Pro Display` + `PingFang SC`).
+    /// Ready-to-use GPUI `Font` for display titles.
     pub fn display_font(&self) -> Font {
         let mut fallbacks = Vec::with_capacity(self.ui_sans_fallbacks.len() + 1);
         fallbacks.push(self.ui_sans.to_string());
@@ -86,7 +115,7 @@ impl FontStack {
         }
     }
 
-    /// Ready-to-use GPUI `Font` for tabular readouts, shortcuts, and code (`SF Mono` + `PingFang SC`).
+    /// Ready-to-use GPUI `Font` for tabular readouts, shortcuts, and code.
     pub fn mono_font(&self) -> Font {
         Font {
             family: self.mono.clone(),
@@ -94,6 +123,19 @@ impl FontStack {
             ..Default::default()
         }
     }
+}
+
+/// Registers the same redistributable font files on every platform, without system installs.
+/// See assets/fonts/portable for the Apache-2.0 and OFL-1.1 license texts.
+pub fn register_portable_fonts(cx: &App) -> usize {
+    const FONTS: &[&[u8]] = &[
+        include_bytes!("../../../assets/fonts/portable/OpenSans-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/portable/OpenSans-Semibold.ttf"),
+        include_bytes!("../../../assets/fonts/portable/OpenSans-Bold.ttf"),
+        include_bytes!("../../../assets/fonts/portable/OpenSans-Italic.ttf"),
+        include_bytes!("../../../assets/fonts/portable/NotoSansMono-Regular.ttf"),
+    ];
+    register_embedded_fonts(FONTS.iter().copied().map(Cow::Borrowed).collect(), cx)
 }
 
 /// Registers embedded font bytes (e.g. `include_bytes!`) directly into GPUI's `TextSystem`.

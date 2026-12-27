@@ -34,7 +34,7 @@ pub use overlay::{
     MenuEntry, MenuItem, MenuList, Modal, ModalHandle, Popover, PopoverAnchor, ToastBanner,
 };
 
-/// Initializes `ui-platform`, registers bundled Apple fonts (`assets/fonts/`),
+/// Initializes `ui-platform`, registers portable fonts and optional application fonts,
 /// and initializes `gpui-base` and `ui-theme` global infrastructure.
 ///
 /// Must be called once inside `Application::run` before opening windows.
@@ -46,6 +46,7 @@ pub fn init(cx: &mut App) {
 /// (e.g. `include_bytes!`) into GPUI's `TextSystem` for single-binary distribution.
 pub fn init_with_fonts(cx: &mut App, embedded_fonts: Vec<Cow<'static, [u8]>>) {
     PlatformContext::install_default(cx);
+    ui_platform::register_portable_fonts(cx);
     ui_platform::register_embedded_fonts(embedded_fonts, cx);
     ui_platform::register_apple_fonts(cx);
     gpui_base::init(cx);

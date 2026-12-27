@@ -72,7 +72,7 @@ impl PlatformAdapter for FallbackBackend {
     fn install_app_menus(&self, _model: &AppMenuModel, _cx: &mut App) {}
 
     fn font_stack(&self) -> FontStack {
-        FontStack::apple_unified()
+        FontStack::portable_unified()
     }
 
     fn scroll_profile(&self) -> ScrollProfile {

@@ -104,7 +104,7 @@ impl GalleryApp {
         let combo_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("输入或选择字体栈…")
-                .default_value("SF Pro Text / PingFang SC")
+                .default_value("Open Sans / Noto Sans CJK SC")
         });
         let modal_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("输入新条目名称…")
@@ -1505,7 +1505,7 @@ impl GalleryApp {
                                         "demo-combo-box",
                                         &self.combo_input,
                                         [
-                                            "SF Pro Text / PingFang SC".into(),
+                                            "Open Sans / Noto Sans CJK SC".into(),
                                             "SF Pro Display / PingFang SC".into(),
                                             "SF Mono / PingFang SC".into(),
                                         ],
