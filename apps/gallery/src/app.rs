@@ -1044,7 +1044,7 @@ impl GalleryApp {
                                         .text_color(tokens.text.secondary)
                                         .child("柔和层级阴影、连续圆角与清晰边界。"),
                                 ),
-                        )),
+                        ).h_full()),
                     ),
             )
             // Compact all-in-one preview of core components
@@ -1140,7 +1140,7 @@ impl GalleryApp {
                     .items_center()
                     .gap(px(10.0))
                     .child(
-                        Button::new("btn-primary-demo", "Primary 主按钮")
+                        Button::new("btn-primary-demo", "主要操作")
                             .primary()
                             .size(active_size)
                             .shortcut_hint(save_hint)
@@ -1149,22 +1149,22 @@ impl GalleryApp {
                             }),
                     )
                     .child(
-                        Button::new("btn-secondary-demo", "Glass 次级按钮")
+                        Button::new("btn-secondary-demo", "次级操作")
                             .secondary()
                             .size(active_size),
                     )
                     .child(
-                        Button::new("btn-tinted-demo", "Tinted 强调玻璃")
+                        Button::new("btn-tinted-demo", "强调")
                             .tinted()
                             .size(active_size),
                     )
                     .child(
-                        Button::new("btn-ghost-demo", "Ghost 轻按钮")
+                        Button::new("btn-ghost-demo", "轻按钮")
                             .ghost()
                             .size(active_size),
                     )
                     .child(
-                        Button::new("btn-destructive-demo", "Destructive 删除")
+                        Button::new("btn-destructive-demo", "删除…")
                             .destructive_quiet()
                             .size(active_size),
                     )
@@ -1174,7 +1174,7 @@ impl GalleryApp {
                             .size(active_size),
                     )
                     .child(
-                        Button::new("btn-disabled-demo", "Disabled 禁用")
+                        Button::new("btn-disabled-demo", "禁用")
                             .secondary()
                             .size(active_size)
                             .disabled(true),

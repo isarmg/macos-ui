@@ -58,6 +58,8 @@ capture() {
     import -window "$window_id" screenshots/focus-desk-delete-confirmation-light-100.png
     local changed
     changed="$(compare -metric AE "screenshots/${label}.png" screenshots/focus-desk-delete-confirmation-light-100.png null: 2>&1 || true)"
+    # ImageMagick 7 may append a normalized fraction, e.g. "1234 (0.01)".
+    changed="${changed%% *}"
     echo "delete_confirmation_changed_pixels=$changed" | tee -a screenshots/capture-report.txt
     [[ "$changed" =~ ^[0-9]+$ && "$changed" -gt 1000 ]]
     xdotool key Escape

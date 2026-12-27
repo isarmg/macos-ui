@@ -22,7 +22,8 @@ for entry in entries {
 SWIFT
 cat >"${RUNNER_TEMP:-/tmp}/gpui-pixels-probe.swift" <<'SWIFT'
 import Cocoa
-guard let bitmap = NSBitmapImageRep(contentsOfFile: CommandLine.arguments[1]) else { exit(1) }
+guard let data = try? Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])),
+      let bitmap = NSBitmapImageRep(data: data) else { exit(1) }
 var colors = Set<String>()
 for y in stride(from: 0, to: bitmap.pixelsHigh, by: max(1,bitmap.pixelsHigh / 40)) {
     for x in stride(from: 0, to: bitmap.pixelsWide, by: max(1,bitmap.pixelsWide / 40)) {

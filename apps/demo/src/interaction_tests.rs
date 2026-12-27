@@ -76,7 +76,17 @@ fn headless_delete_confirmation() {
                         cx.notify();
                     });
                     redraw(w, cx);
+                    press("shift-tab", w, cx);
+                    assert!(view.read(cx).delete_confirm_focus.is_focused(w), "Shift+Tab from Cancel wraps to Delete");
+                    press("shift-tab", w, cx);
+                    assert!(view.read(cx).delete_cancel_focus.is_focused(w), "Shift+Tab from Delete returns to Cancel");
                     press("tab", w, cx);
+                    assert!(view.read(cx).delete_confirm_focus.is_focused(w), "Tab reaches the explicit delete button");
+                    press("tab", w, cx);
+                    assert!(view.read(cx).delete_cancel_focus.is_focused(w), "Tab wraps to Cancel");
+                    assert_eq!(view.read(cx).tasks.len(), initial, "moving focus cannot delete");
+                    press("tab", w, cx);
+                    assert!(view.read(cx).delete_confirm_focus.is_focused(w));
                     press("enter", w, cx);
                     assert!(!view.read(cx).delete_modal_handle.is_open());
                     assert_eq!(view.read(cx).tasks.len(), initial - 1);

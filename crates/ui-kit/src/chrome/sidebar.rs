@@ -31,6 +31,7 @@ pub enum SidebarStyle {
 
 #[derive(IntoElement)]
 pub struct Sidebar {
+    id: ElementId,
     width: Pixels,
     style: SidebarStyle,
     header: Option<AnyElement>,
@@ -47,12 +48,19 @@ impl Default for Sidebar {
 impl Sidebar {
     pub fn new() -> Self {
         Self {
+            id: "ui-sidebar".into(),
             width: px(216.0),
             style: SidebarStyle::EdgeToEdge,
             header: None,
             footer: None,
             children: Vec::new(),
         }
+    }
+
+    /// Give multiple sidebars distinct ID scopes for their independent scroll state.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
     }
 
     pub fn style(mut self, style: SidebarStyle) -> Self {
@@ -95,25 +103,35 @@ impl RenderOnce for Sidebar {
         let inner_column = div()
             .relative()
             .flex_1()
+            .min_w_0()
             .h_full()
             .flex()
             .flex_col()
             .p(pad)
             .gap(px(8.0))
-            .when_some(self.header, |this, header| this.child(header))
+            .when_some(self.header, |this, header| {
+                this.child(div().w_full().min_w_0().flex_shrink_0().child(header))
+            })
             .child(
                 div()
+                    .id("sidebar-scroll-body")
                     .flex_1()
                     .min_h_0()
+                    .min_w_0()
+                    .w_full()
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
                     .children(self.children),
             )
-            .when_some(self.footer, |this, footer| this.child(footer));
+            .when_some(self.footer, |this, footer| {
+                this.child(div().w_full().min_w_0().flex_shrink_0().child(footer))
+            });
 
         match self.style {
             SidebarStyle::EdgeToEdge => div()
+                .id(self.id.clone())
                 .w(grid.snap(self.width))
                 .h_full()
                 .flex_shrink_0()
@@ -133,6 +151,7 @@ impl RenderOnce for Sidebar {
                 let radius = tokens.radius.floating_sidebar;
                 let spec = tokens.corner(radius);
                 div()
+                    .id(self.id)
                     .w(grid.snap(self.width))
                     .h_full()
                     .flex_shrink_0()
@@ -189,6 +208,9 @@ impl RenderOnce for SidebarGroup {
         let tokens = cx.theme_tokens();
 
         div()
+            .w_full()
+            .min_w_0()
+            .flex_shrink_0()
             .flex()
             .flex_col()
             .gap(px(2.0))

@@ -29,6 +29,7 @@ pub struct Modal {
     footer: Option<AnyElement>,
     on_confirm: Option<ConfirmHandler>,
     initial_focus: Option<FocusHandle>,
+    opaque_surface: bool,
 }
 
 impl Modal {
@@ -48,6 +49,7 @@ impl Modal {
             footer: None,
             on_confirm: None,
             initial_focus: None,
+            opaque_surface: false,
         }
     }
 
@@ -83,6 +85,14 @@ impl Modal {
         self
     }
 
+    /// Use an opaque elevated panel for high-consequence confirmations.
+    /// The backdrop scrim and layered shadow are preserved, but text beneath
+    /// the sheet cannot show through and interfere with the confirmation copy.
+    pub fn opaque_surface(mut self, opaque: bool) -> Self {
+        self.opaque_surface = opaque;
+        self
+    }
+
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(footer.into_any_element());
         self
@@ -91,7 +101,10 @@ impl Modal {
 
 impl RenderOnce for Modal {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let tokens = cx.theme_tokens().clone();
+        let mut tokens = cx.theme_tokens().clone();
+        if self.opaque_surface {
+            tokens.surface.l2_elevated.a = 1.0;
+        }
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
         // Snap padding and icon size to exact physical pixels for 0px drift at 125%/150% DPI.

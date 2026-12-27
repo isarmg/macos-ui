@@ -103,6 +103,7 @@ struct DemoApp {
     modal_handle: ModalHandle,
     delete_modal_handle: ModalHandle,
     delete_cancel_focus: FocusHandle,
+    delete_confirm_focus: FocusHandle,
     pending_delete_id: Option<u64>,
 
     search_query: String,
@@ -711,6 +712,7 @@ impl DemoApp {
             modal_handle: ModalHandle::new(false),
             delete_modal_handle: ModalHandle::new(false),
             delete_cancel_focus: cx.focus_handle(),
+            delete_confirm_focus: cx.focus_handle(),
             pending_delete_id: None,
             search_query: String::new(),
             list_scroll: ScrollHandle::new(),
@@ -2770,9 +2772,13 @@ impl DemoApp {
         let title: SharedString = target.map(|task| task.title.clone()).unwrap_or_else(|| "所选任务".into());
         let cancel = cx.entity().clone();
         let confirm = cx.entity().clone();
+        let cancel_focus = self.delete_cancel_focus.clone();
+        let confirm_focus = self.delete_confirm_focus.clone();
+        let has_target = target.is_some();
 
         Modal::new("demo-delete-modal", self.delete_modal_handle.clone(), "删除此任务？")
             .width(px(390.0))
+            .opaque_surface(true)
             .initial_focus(self.delete_cancel_focus.clone())
             .description("此操作会永久移除任务，无法撤销。")
             .body(
@@ -2784,13 +2790,25 @@ impl DemoApp {
                     .text_color(tokens.text.primary)
                     .child(title),
             )
-            // Intentionally no dialog-wide Enter confirmation: the initial
-            // focused Cancel action is safe, Tab reaches the explicit Delete button.
+            // Unclaimed Enter must never dismiss or confirm a destructive sheet.
+            // Only activation of its two real keyboard-focusable buttons acts.
+            .on_confirm(|_, _| false)
             .footer(
                 div()
                     .flex()
                     .flex_row()
                     .gap(px(8.0))
+                    .on_key_down(move |event, window, cx| {
+                        if event.keystroke.key == "tab" {
+                            if has_target && cancel_focus.is_focused(window) {
+                                window.focus(&confirm_focus, cx);
+                            } else {
+                                window.focus(&cancel_focus, cx);
+                            }
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    })
                     .child(
                         Button::new("delete-cancel", "取消")
                             .secondary()
@@ -2804,6 +2822,7 @@ impl DemoApp {
                         Button::new("delete-confirm", "删除任务")
                             .destructive()
                             .size(ControlSize::Md)
+                            .track_focus(&self.delete_confirm_focus)
                             .disabled(target.is_none())
                             .on_click(move |_, window, cx| {
                                 confirm.update(cx, |this, cx| this.confirm_delete(window, cx));
