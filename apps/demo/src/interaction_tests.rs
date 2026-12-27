@@ -40,42 +40,43 @@ fn headless_delete_confirmation() {
             });
             cx.spawn(async move |cx| {
                 let (window, view) = opened.await.unwrap();
-                window.update(cx, |_, w, cx| {
+                let (initial, target) = window.update(cx, |_, w, cx| {
                     redraw(w, cx);
                     let initial = view.read(cx).tasks.len();
                     let target = view.read(cx).tasks[0].id;
-
-                    // Calling confirm without an open confirmation cannot delete.
                     view.update(cx, |v, cx| v.confirm_delete(w, cx));
                     assert_eq!(view.read(cx).tasks.len(), initial);
 
-                    // Requesting deletion opens a true dialog and leaves the list intact.
                     view.update(cx, |v, cx| v.request_delete(target, w, cx));
                     redraw(w, cx);
                     assert!(view.read(cx).delete_modal_handle.is_open());
                     assert_eq!(view.read(cx).tasks.len(), initial);
                     assert!(view.read(cx).delete_cancel_focus.is_focused(w));
 
-                    // Enter starts at the safe Cancel button, never Delete.
+                    // Enter begins at Cancel. Dialog routing can defer the
+                    // callback until the dispatch frame finishes.
                     press("enter", w, cx);
+                    (initial, target)
+                }).unwrap();
+                window.update(cx, |_, w, cx| {
+                    redraw(w, cx);
                     assert!(!view.read(cx).delete_modal_handle.is_open());
                     assert_eq!(view.read(cx).tasks.len(), initial);
 
-                    // Escape also dismisses safely.
                     view.update(cx, |v, cx| v.request_delete(target, w, cx));
                     redraw(w, cx);
                     press("escape", w, cx);
                     assert!(!view.read(cx).delete_modal_handle.is_open());
                     assert_eq!(view.read(cx).tasks.len(), initial);
 
-                    // The pending target is bound when the dialog opens, not to
-                    // any later change in selection.
+                    // The ID belongs to the original request, not a later selection.
                     view.update(cx, |v, cx| {
                         v.request_delete(target, w, cx);
                         v.selected_task_id = v.tasks.get(1).map(|t| t.id);
                         cx.notify();
                     });
                     redraw(w, cx);
+                    assert!(view.read(cx).delete_cancel_focus.is_focused(w));
                     press("shift-tab", w, cx);
                     assert!(view.read(cx).delete_confirm_focus.is_focused(w), "Shift+Tab from Cancel wraps to Delete");
                     press("shift-tab", w, cx);
@@ -88,6 +89,9 @@ fn headless_delete_confirmation() {
                     press("tab", w, cx);
                     assert!(view.read(cx).delete_confirm_focus.is_focused(w));
                     press("enter", w, cx);
+                }).unwrap();
+                window.update(cx, |_, w, cx| {
+                    redraw(w, cx);
                     assert!(!view.read(cx).delete_modal_handle.is_open());
                     assert_eq!(view.read(cx).tasks.len(), initial - 1);
                     assert!(!view.read(cx).tasks.iter().any(|task| task.id == target));

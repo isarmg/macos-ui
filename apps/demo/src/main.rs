@@ -2774,6 +2774,12 @@ impl DemoApp {
         let confirm = cx.entity().clone();
         let cancel_focus = self.delete_cancel_focus.clone();
         let confirm_focus = self.delete_confirm_focus.clone();
+        let enter_cancel_focus = self.delete_cancel_focus.clone();
+        let enter_confirm_focus = self.delete_confirm_focus.clone();
+        let enter_cancel = cx.entity().clone();
+        let enter_confirm = cx.entity().clone();
+        let key_cancel = cx.entity().clone();
+        let key_confirm = cx.entity().clone();
         let has_target = target.is_some();
 
         Modal::new("demo-delete-modal", self.delete_modal_handle.clone(), "删除此任务？")
@@ -2790,9 +2796,17 @@ impl DemoApp {
                     .text_color(tokens.text.primary)
                     .child(title),
             )
-            // Unclaimed Enter must never dismiss or confirm a destructive sheet.
-            // Only activation of its two real keyboard-focusable buttons acts.
-            .on_confirm(|_, _| false)
+            // Some GPUI backends route Enter to the dialog rather than to its
+            // focused button. Check the actual focus handle before acting;
+            // an unclaimed Enter elsewhere must not dismiss or delete.
+            .on_confirm(move |window, cx| {
+                if enter_cancel_focus.is_focused(window) {
+                    enter_cancel.update(cx, |this, cx| this.cancel_delete(window, cx));
+                } else if enter_confirm_focus.is_focused(window) && has_target {
+                    enter_confirm.update(cx, |this, cx| this.confirm_delete(window, cx));
+                }
+                false
+            })
             .footer(
                 div()
                     .flex()
@@ -2804,6 +2818,14 @@ impl DemoApp {
                                 window.focus(&confirm_focus, cx);
                             } else {
                                 window.focus(&cancel_focus, cx);
+                            }
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        } else if event.keystroke.key == "enter" {
+                            if cancel_focus.is_focused(window) {
+                                key_cancel.update(cx, |this, cx| this.cancel_delete(window, cx));
+                            } else if confirm_focus.is_focused(window) && has_target {
+                                key_confirm.update(cx, |this, cx| this.confirm_delete(window, cx));
                             }
                             window.prevent_default();
                             cx.stop_propagation();
@@ -3065,6 +3087,7 @@ fn main() {
             cx.new(|cx| DemoApp::new(window, cx))
         })
         .detach();
+        cx.activate(true);
     });
 }
 

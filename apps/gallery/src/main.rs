@@ -35,5 +35,6 @@ fn main() {
             cx.new(|cx| app::GalleryApp::new(window, cx))
         })
         .detach();
+        cx.activate(true);
     });
 }

@@ -11,6 +11,11 @@ cat >"${RUNNER_TEMP:-/tmp}/gpui-window-probe.swift" <<'SWIFT'
 import Cocoa
 import CoreGraphics
 let pid = Int(CommandLine.arguments[1])!
+if let app = NSRunningApplication(processIdentifier: pid_t(pid)), !app.isActive {
+    _ = app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+    Thread.sleep(forTimeInterval: 0.4)
+    FileHandle.standardError.write(Data("application_active=\(app.isActive)\n".utf8))
+}
 let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 for entry in entries {
     guard (entry[kCGWindowOwnerPID as String] as? Int) == pid,
@@ -40,7 +45,7 @@ capture() {
   local window_id=""
   for _ in $(seq 1 15); do
     kill -0 "$app_pid" 2>/dev/null || { cat "native-screenshots/$label.log"; return 1; }
-    window_id="$(swift "${RUNNER_TEMP:-/tmp}/gpui-window-probe.swift" "$app_pid" 2>/dev/null | head -n 1 || true)"
+    window_id="$(swift "${RUNNER_TEMP:-/tmp}/gpui-window-probe.swift" "$app_pid" 2>>"native-screenshots/$label.log" | head -n 1 || true)"
     [[ -n "$window_id" ]] && break
     sleep 1
   done
