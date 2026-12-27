@@ -113,7 +113,13 @@ impl RenderOnce for Popover {
         let surface_style = self.surface_style;
         if let Some(build_content) = self.content {
             pop = pop.content(move |state, window, cx| {
-                let tokens = cx.theme_tokens().clone();
+                let mut tokens = cx.theme_tokens().clone();
+                // Menus contain dense, actionable text. Keep their surface
+                // opaque so the underlying titlebar/search text never shows
+                // through an unselected item. Normal Popovers stay translucent.
+                if surface_style == PopoverSurfaceStyle::Menu {
+                    tokens.surface.l2_elevated.a = 1.0;
+                }
                 let grid = PhysicalPixelGrid::from_window(window);
                 let body = build_content(state, window, cx);
                 let outer_radius = match surface_style {

@@ -210,13 +210,6 @@ impl RenderOnce for MenuList {
                     } else {
                         tokens.text.primary
                     };
-                    let shortcut_fg = if item.disabled {
-                        tokens.text.disabled
-                    } else if item.destructive {
-                        tokens.destructive_ink()
-                    } else {
-                        tokens.text.tertiary
-                    };
                     let keyboard_selected = highlighted == Some(index) && !item.disabled;
                     let checked = item.checked;
                     let disabled = item.disabled;
@@ -325,7 +318,6 @@ impl RenderOnce for MenuList {
                                     .relative()
                                     .text_size(tokens.typography.footnote)
                                     .line_height(gpui::relative(1.0))
-                                    .text_color(if keyboard_selected { on_accent } else { shortcut_fg })
                                     .child(sc),
                             )
                         });

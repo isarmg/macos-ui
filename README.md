@@ -66,6 +66,6 @@ cargo run -p demo -- --appearance=dark
 
 ### 6. 日常输入与菜单交互
 
-自绘菜单需要使用 `Popover::track_focus` 和 `MenuList::keyboard_navigation` 传入同一个焦点句柄；支持 Up/Down 循环、Home/End、Enter/Space，以及 Escape 关闭后恢复焦点。菜单项通过底层可访问按钮公开角色与标签，跳过禁用项及分隔线。文本输入清除按钮预留固定空间，点击清除后回到输入框；创建弹窗的 Enter 回退处理不会提交仍处于 IME marked/composition 状态的文本。
+自绘菜单需要使用 `Popover::track_focus` 和 `MenuList::keyboard_navigation` 传入同一个焦点句柄；支持 Up/Down 循环、Home/End、Enter/Space，以及 Escape 关闭后恢复焦点。菜单项通过底层可访问按钮公开角色与标签，跳过禁用项及分隔线。菜单使用不透文字的 L2 表面并保留高光和阴影；普通 Popover 仍使用半透明材质。文本输入清除按钮预留固定空间，点击清除后回到输入框；创建弹窗的 Enter 回退处理不会提交仍处于 IME marked/composition 状态的文本。
 
 Linux headless 测试通过真实 GPUI event dispatch 与 `EntityInputHandler` UTF-16 接口验证菜单、清除按钮、中日韩和 emoji 的组合提交路径。该测试不等同于在各 OS 实际输入法下检查候选窗口或屏幕阅读器；这些仍需独立人工验证。
