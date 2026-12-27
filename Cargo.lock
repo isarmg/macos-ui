@@ -6453,6 +6453,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "raw-window-handle",
+ "ttf-parser",
  "windows 0.62.2",
 ]
 

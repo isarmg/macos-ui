@@ -38,7 +38,7 @@ jobs:
           mkdir -p screenshots
           xvfb-run -a -s "-screen 0 2304x1440x24 +extension RANDR" bash scripts/render-linux-smoke.sh
       - name: Measure real capsule geometry and optical ink
-        run: python scripts/measure-capsules.py screenshots
+        run: python scripts/measure-capsules.py screenshots --strict
       - name: Upload the real application capture and runtime logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -85,7 +85,7 @@ jobs:
           & ./scripts/render-windows-smoke.ps1 *>&1 | Tee-Object native-screenshots/probe.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Measure real native capsule geometry and optical ink
-        run: python scripts/measure-capsules.py native-screenshots
+        run: python scripts/measure-capsules.py native-screenshots --strict
       - name: Upload available native screenshots and probe log
         if: always()
         uses: actions/upload-artifact@v4

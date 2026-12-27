@@ -43,7 +43,27 @@ pub(crate) fn centered_label(
     for (index, ch) in text.char_indices() {
         if ch.is_whitespace() { continue; }
         let Some(id) = line.font_id_for_index(index) else { continue; };
-        let Ok(bounds) = cx.text_system().typographic_bounds(id, metrics.text_size, ch) else { continue; };
+        let bundled = if font.family.as_ref() == "Open Sans" {
+            ui_platform::portable_regular_glyph_ink(ch, metrics.text_size)
+        } else { None };
+        let using_bundled = bundled.is_some();
+        let native = bundled.or_else(|| cx.text_system().typographic_bounds(id, metrics.text_size, ch).ok());
+        let Some(bounds) = native else { continue; };
+        // CosmicText currently exposes advance size and a zero origin in its
+        // typographic-bounds API, not glyph ink. For CJK fallback in that
+        // case use a conservative ideograph-em box (y-up -0.10..0.80).
+        // Latin/number metrics above use real bundled font outlines, and
+        // native outline-capable backends keep actual fallback bounds.
+        let em_box_only = !using_bundled && bounds.origin.x == px(0.0) && bounds.origin.y == px(0.0);
+        let cjk = matches!(ch as u32, 0x3000..=0x30ff | 0x3400..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0x20000..=0x2ffff);
+        let bounds = if em_box_only && cjk {
+            gpui::Bounds::new(gpui::point(metrics.text_size * 0.05, metrics.text_size * -0.10),
+                gpui::size(metrics.text_size * 0.90, metrics.text_size * 0.90))
+        } else if em_box_only {
+            // An unmeasurable non-CJK fallback retains standard alignment,
+            // rather than treating its advance height as outline ink.
+            continue;
+        } else { bounds };
         let x = f32::from(line.x_for_index(index) + bounds.origin.x);
         let y = f32::from(bounds.origin.y);
         let w = f32::from(bounds.size.width);

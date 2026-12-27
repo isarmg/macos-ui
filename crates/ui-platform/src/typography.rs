@@ -205,3 +205,32 @@ pub fn register_apple_fonts(cx: &App) -> usize {
     }
     total
 }
+
+/// Exact y-up Open Sans Regular glyph outline from the same redistributable
+/// font registered with GPUI. The Linux CosmicText backend reports advance
+/// metrics as "typographic_bounds", so those cannot be used as actual ink.
+pub fn portable_regular_glyph_ink(ch: char, size: gpui::Pixels) -> Option<gpui::Bounds<gpui::Pixels>> {
+    let face = ttf_parser::Face::parse(include_bytes!("../../../assets/fonts/portable/OpenSans-Regular.ttf"), 0).ok()?;
+    let glyph = face.glyph_index(ch)?;
+    let rect = face.glyph_bounding_box(glyph)?;
+    let scale = f32::from(size) / face.units_per_em() as f32;
+    Some(gpui::Bounds::new(
+        gpui::point(gpui::px(rect.x_min as f32 * scale), gpui::px(rect.y_min as f32 * scale)),
+        gpui::size(gpui::px((rect.x_max as f32 - rect.x_min as f32) * scale),
+                   gpui::px((rect.y_max as f32 - rect.y_min as f32) * scale)),
+    ))
+}
+
+#[cfg(test)]
+mod outline_tests {
+    use super::*;
+    #[test]
+    fn bundled_outline_metrics_distinguish_descenders_from_digits() {
+        let a = portable_regular_glyph_ink('A', gpui::px(13.0)).unwrap();
+        let g = portable_regular_glyph_ink('g', gpui::px(13.0)).unwrap();
+        let digit = portable_regular_glyph_ink('9', gpui::px(13.0)).unwrap();
+        assert!(a.size.width > gpui::px(0.0));
+        assert!(g.origin.y < digit.origin.y);
+        assert!(portable_regular_glyph_ink('中', gpui::px(13.0)).is_none());
+    }
+}

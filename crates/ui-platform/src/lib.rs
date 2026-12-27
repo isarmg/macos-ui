@@ -26,7 +26,7 @@ pub use traits::{
     MaterialResolution, PlatformAdapter, TitlebarInsets, WindowControlsPlacement, WindowMaterial,
 };
 pub use typography::{
-    FontStack, load_apple_fonts_from_dir, register_apple_fonts, register_embedded_fonts, register_portable_fonts,
+    FontStack, portable_regular_glyph_ink, load_apple_fonts_from_dir, register_apple_fonts, register_embedded_fonts, register_portable_fonts,
 };
 
 /// Returns the active platform adapter for the current compilation target.
