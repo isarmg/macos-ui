@@ -54,3 +54,12 @@ cargo check --workspace
 ```bash
 GPUI_HEADLESS=1 cargo test -p gallery headless_gallery -- --ignored
 ```
+
+### 5. 真实窗口视觉回归
+
+```bash
+cargo run -p gallery -- --appearance=light
+cargo run -p demo -- --appearance=dark
+```
+
+两种启动参数仅设定初始主题，窗口内仍可切换。省略参数继续跟随系统。GitHub Actions 在 Linux X11 真实启动 Gallery / Focus Desk，捕获浅色 100%、深色 150%、紧凑窗口以及删除确认弹窗；以实际物理像素比例核验高 DPI，而不缩放截图。macOS / Windows runner 也尝试捕获可见的原生应用窗口，若没有可用桌面或录屏权限则明确报告，不把空白图视作成功。

@@ -1,4 +1,4 @@
-name: Render real GPUI Linux windows
+name: Render real GPUI desktop windows
 
 on:
   push:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  screenshots:
+  linux-screenshots:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -22,7 +22,7 @@ jobs:
       - name: Linux runtime, X11 display, and screenshot tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libx11-dev libx11-xcb-dev libssl-dev libdbus-1-dev libasound2-dev pkg-config clang cmake fonts-noto-cjk mesa-vulkan-drivers xvfb xauth xdotool openbox imagemagick
+          sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libx11-dev libx11-xcb-dev libssl-dev libdbus-1-dev libasound2-dev pkg-config clang cmake fonts-noto-cjk mesa-vulkan-drivers xvfb xauth xdotool x11-xserver-utils openbox imagemagick
       - name: Build real Gallery and Focus Desk applications
         run: cargo build --locked -p gallery -p demo
       - name: Render and capture living desktop windows
@@ -31,11 +31,51 @@ jobs:
           WGPU_BACKEND: vulkan
         run: |
           mkdir -p screenshots
-          xvfb-run -a -s "-screen 0 1440x1000x24 +extension RANDR" bash scripts/render-linux-smoke.sh
+          xvfb-run -a -s "-screen 0 2304x1440x24 +extension RANDR" bash scripts/render-linux-smoke.sh
       - name: Upload the real application capture and runtime logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: linux-real-gpui-screenshots
           path: screenshots/
+          if-no-files-found: warn
+
+  # Hosted macOS/Windows runners do not guarantee a screen-recording-capable
+  # interactive desktop. Probe a real visible process, and report unavailable
+  # capture explicitly rather than handing back a blank/HTML image.
+  native-desktop-probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build native Gallery and Focus Desk
+        run: cargo build --locked -p gallery -p demo
+      - name: Attempt real visible macOS window capture
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p native-screenshots
+          bash scripts/render-macos-smoke.sh 2>&1 | tee native-screenshots/probe.log
+          exit ${PIPESTATUS[0]}
+      - name: Attempt real visible Windows window capture
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force native-screenshots | Out-Null
+          & ./scripts/render-windows-smoke.ps1 *>&1 | Tee-Object native-screenshots/probe.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload available native screenshots and probe log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-gpui-${{ matrix.os }}
+          path: native-screenshots/
           if-no-files-found: warn

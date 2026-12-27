@@ -74,13 +74,24 @@ pub struct GalleryApp {
 
 impl GalleryApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let state = AppState::default();
+        let mut state = AppState::default();
+        let launch_mode = AppearanceMode::from_launch_args(std::env::args());
+        if let Some(mode) = launch_mode {
+            state.dispatch(AppCommand::SetAppearance(match mode {
+                AppearanceMode::Light => AppearancePreference::Light,
+                AppearanceMode::Dark => AppearancePreference::Dark,
+            }));
+        }
 
         // Sync initial appearance, activation, and Win11 DWM backdrop material.
         let initial_appearance = window.appearance();
         let initial_active = window.is_window_active();
         cx.update_global::<ThemeState, _>(|theme, cx| {
-            theme.sync_system_appearance(initial_appearance, cx);
+            if let Some(mode) = launch_mode {
+                theme.set_appearance(mode, false, cx);
+            } else {
+                theme.sync_system_appearance(initial_appearance, cx);
+            }
             theme.set_window_active(initial_active, cx);
         });
 
@@ -872,33 +883,43 @@ impl GalleryApp {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.content_scroll)
-            .p(px(20.0))
+            .p(px(24.0))
             .flex()
             .flex_col()
-            .gap(px(16.0))
+            .gap(px(20.0))
             // Section header + live status readout
             .child(
                 div()
                     .flex()
                     .flex_row()
-                    .items_end()
+                    .items_center()
                     .justify_between()
-                    .gap(px(12.0))
+                    .gap(px(16.0))
+                    .min_w_0()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(3.0))
+                            .gap(px(5.0))
                             .child(
                                 div()
-                                    .text_size(tokens.typography.title)
+                                    .text_size(tokens.typography.caption2)
                                     .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(tokens.control.sidebar_selection_text)
+                                    .child("MACOS UI  /  DESIGN LIBRARY"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(tokens.typography.large_title)
+                                    .font_weight(FontWeight::BOLD)
                                     .text_color(tokens.text.primary)
                                     .child(section.title()),
                             )
                             .child(
                                 div()
-                                    .text_size(tokens.typography.body_sm)
+                                    .text_size(tokens.typography.body)
                                     .text_color(tokens.text.secondary)
                                     .child(section.subtitle()),
                             ),
@@ -906,8 +927,10 @@ impl GalleryApp {
                     .child(
                         div()
                             .relative()
-                            .px(px(10.0))
-                            .py(px(4.0))
+                            .max_w(px(260.0))
+                            .min_w_0()
+                            .px(px(12.0))
+                            .py(px(6.0))
                             .rounded(tokens.radius.control)
                             .text_size(tokens.typography.caption)
                             .text_color(tokens.text.secondary)
@@ -941,7 +964,7 @@ impl GalleryApp {
             .flex_col()
             .w_full()
             .min_w_0()
-            .gap(px(16.0))
+            .gap(px(20.0))
             // 3-tier surface showcase (L0 / L1 / L2)
             .child(
                 div()
@@ -949,17 +972,17 @@ impl GalleryApp {
                     .flex_row()
                     .w_full()
                     .min_w_0()
-                    .gap(px(12.0))
+                    .gap(px(14.0))
                     .child(
                         div()
                             .relative()
                             .flex_1()
                             .min_w_0()
-                            .p(px(14.0))
+                            .p(px(16.0))
                             .rounded(tokens.radius.card)
                             .flex()
                             .flex_col()
-                            .gap(px(6.0))
+                            .gap(px(8.0))
                             .child(continuous_layer(
                                 tokens.corner(tokens.radius.card),
                                 Some(tokens.surface.l0_sidebar_tint),
@@ -970,34 +993,34 @@ impl GalleryApp {
                                 div()
                                     .relative()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("L0 · 窗口毛玻璃底板"),
+                                    .child("L0  /  窗口底板"),
                             )
                             .child(
                                 div()
                                     .relative()
                                     .text_size(tokens.typography.body_sm)
                                     .text_color(tokens.text.secondary)
-                                    .child("统一渐变底板承载标题栏与侧边栏。原生磨砂材质可选。"),
+                                    .child("统一渐变与原生可选材质，安静地承载工具栏和侧栏。"),
                             ),
                     )
                     .child(
                         l1_card(&tokens, grid)
                             .flex_1()
                             .min_w_0()
-                            .p(px(14.0))
+                            .p(px(16.0))
                             .flex()
                             .flex_col()
-                            .gap(px(6.0))
+                            .gap(px(8.0))
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("L1 · 高对比实色主内容区"),
+                                    .child("L1  /  内容表面"),
                             )
                             .child(
                                 div()
                                     .text_size(tokens.typography.body_sm)
                                     .text_color(tokens.text.secondary)
-                                    .child("实色正文、列表与表单，高对比度便于长时间阅读。"),
+                                    .child("正文、列表与表单的高对比阅读面。"),
                             ),
                     )
                     .child(
@@ -1006,20 +1029,20 @@ impl GalleryApp {
                             grid,
                             tokens.radius.popover,
                             div()
-                                .p(px(14.0))
+                                .p(px(16.0))
                                 .flex()
                                 .flex_col()
-                                .gap(px(6.0))
+                                .gap(px(8.0))
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .child("L2 · GPU 自绘微高光悬浮层"),
+                                        .child("L2  /  浮动表面"),
                                 )
                                 .child(
                                     div()
                                         .text_size(tokens.typography.body_sm)
                                         .text_color(tokens.text.secondary)
-                                        .child("双层柔和阴影、物理像素描边与统一连续圆角。"),
+                                        .child("柔和层级阴影、连续圆角与清晰边界。"),
                                 ),
                         )),
                     ),
@@ -1047,10 +1070,10 @@ impl GalleryApp {
         let save_hint = platform.format_display_shortcut(&PRIMARY_DEMO);
 
         l1_card(&tokens, grid)
-            .p(px(16.0))
+            .p(px(20.0))
             .flex()
             .flex_col()
-            .gap(px(14.0))
+            .gap(px(16.0))
             .child(
                 div()
                     .flex()
@@ -1059,9 +1082,23 @@ impl GalleryApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(tokens.typography.subheading)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("macOS 27 Buttons & Controls (20 / 24 / 28 / 36pt)"),
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.0))
+                            .child(
+                                div()
+                                    .text_size(tokens.typography.title2)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("按钮与控件"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(tokens.typography.caption)
+                                    .text_color(tokens.text.secondary)
+                                    .child("一致的视觉权重、触达范围与交互状态"),
+                            ),
                     )
                     .child(
                         SegmentedControl::new(
@@ -1090,11 +1127,18 @@ impl GalleryApp {
             )
             .child(
                 div()
+                    .text_size(tokens.typography.caption2)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tokens.text.secondary)
+                    .child("01  操作层级 · ACTIONS"),
+            )
+            .child(
+                div()
                     .flex()
                     .flex_row()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(10.0))
                     .child(
                         Button::new("btn-primary-demo", "Primary 主按钮")
                             .primary()
@@ -1121,6 +1165,11 @@ impl GalleryApp {
                     )
                     .child(
                         Button::new("btn-destructive-demo", "Destructive 删除")
+                            .destructive_quiet()
+                            .size(active_size),
+                    )
+                    .child(
+                        Button::new("btn-confirm-danger-demo", "确认删除")
                             .destructive()
                             .size(active_size),
                     )
@@ -1132,6 +1181,13 @@ impl GalleryApp {
                     ),
             )
             .child(Separator::horizontal())
+            .child(
+                div()
+                    .text_size(tokens.typography.caption2)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tokens.text.secondary)
+                    .child("02  选择与调节 · SELECTION"),
+            )
             .child({
                 let e_cb1 = cx.entity().clone();
                 let e_cb2 = cx.entity().clone();

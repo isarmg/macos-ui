@@ -18,6 +18,16 @@ impl AppearanceMode {
         matches!(self, Self::Dark)
     }
 
+    /// Explicit launch preference for applications and reproducible visual checks.
+    /// With no valid flag, the caller continues to follow system appearance.
+    pub fn from_launch_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Option<Self> {
+        args.into_iter().filter_map(|arg| match arg.as_ref() {
+            "--appearance=light" => Some(Self::Light),
+            "--appearance=dark" => Some(Self::Dark),
+            _ => None,
+        }).last()
+    }
+
     pub fn from_gpui(appearance: gpui::WindowAppearance) -> Self {
         match appearance {
             gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark => Self::Dark,
@@ -375,5 +385,18 @@ impl ThemeTokens {
         } else {
             size.radius(&self.radius)
         }
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::AppearanceMode;
+
+    #[test]
+    fn explicit_appearance_overrides_only_when_valid() {
+        assert_eq!(AppearanceMode::from_launch_args(["gallery"]), None);
+        assert_eq!(AppearanceMode::from_launch_args(["--appearance=invalid"]), None);
+        assert_eq!(AppearanceMode::from_launch_args(["--appearance=dark"]), Some(AppearanceMode::Dark));
+        assert_eq!(AppearanceMode::from_launch_args(["--appearance=dark", "--appearance=light"]), Some(AppearanceMode::Light));
     }
 }

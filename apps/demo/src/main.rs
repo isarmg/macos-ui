@@ -101,6 +101,9 @@ struct DemoApp {
     modal_note_input: Entity<InputState>,
     modal_tag: FinderTagColor,
     modal_handle: ModalHandle,
+    delete_modal_handle: ModalHandle,
+    delete_cancel_focus: FocusHandle,
+    pending_delete_id: Option<u64>,
 
     search_query: String,
     list_scroll: ScrollHandle,
@@ -601,9 +604,14 @@ impl DemoApp {
 
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let appearance = window.appearance();
+        let launch_mode = AppearanceMode::from_launch_args(std::env::args());
         let active = window.is_window_active();
         cx.update_global::<ThemeState, _>(|theme, cx| {
-            theme.sync_system_appearance(appearance, cx);
+            if let Some(mode) = launch_mode {
+                theme.set_appearance(mode, false, cx);
+            } else {
+                theme.sync_system_appearance(appearance, cx);
+            }
             theme.set_window_active(active, cx);
         });
         let frame_mode = OuterFrameMode::CustomG4;
@@ -701,11 +709,18 @@ impl DemoApp {
             modal_note_input,
             modal_tag: FinderTagColor::Blue,
             modal_handle: ModalHandle::new(false),
+            delete_modal_handle: ModalHandle::new(false),
+            delete_cancel_focus: cx.focus_handle(),
+            pending_delete_id: None,
             search_query: String::new(),
             list_scroll: ScrollHandle::new(),
             settings_scroll: ScrollHandle::new(),
             toast: None,
-            appearance: AppearanceChoice::System,
+            appearance: match launch_mode {
+                Some(AppearanceMode::Light) => AppearanceChoice::Light,
+                Some(AppearanceMode::Dark) => AppearanceChoice::Dark,
+                None => AppearanceChoice::System,
+            },
             frame_mode,
             outer_radius: 26.0,
             outer_rim: OuterRimStyle::Specular,
@@ -804,11 +819,37 @@ impl DemoApp {
         }
     }
 
+    fn request_delete(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tasks.iter().any(|task| task.id == id) {
+            self.pending_delete_id = Some(id);
+            self.delete_modal_handle.open(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn cancel_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_delete_id = None;
+        self.delete_modal_handle.close(window, cx);
+        cx.notify();
+    }
+
+    fn confirm_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The ID is captured when the dialog opens; switching selection cannot
+        // change the confirmed target. This is the only call site that removes a task.
+        if self.delete_modal_handle.is_open()
+            && let Some(id) = self.pending_delete_id.take()
+        {
+            self.delete_task(id, cx);
+        }
+        self.delete_modal_handle.close(window, cx);
+        cx.notify();
+    }
+
     fn delete_task(&mut self, id: u64, cx: &mut Context<Self>) {
         if let Some(pos) = self.tasks.iter().position(|t| t.id == id) {
             let removed = self.tasks.remove(pos);
             if self.selected_task_id == Some(id) {
-                self.selected_task_id = self.tasks.first().map(|t| t.id);
+                self.selected_task_id = self.filtered_tasks().first().map(|t| t.id);
             }
             self.show_toast("已删除任务", format!("已移除「{}」。", removed.title));
             cx.notify();
@@ -1862,15 +1903,23 @@ impl DemoApp {
                             .child(tag_dots),
                     )
                     .child(div().flex_1())
-                    // Bottom delete action
+                    // Keep routine inspection quiet. The red filled action belongs only
+                    // in the explicit confirmation sheet, not across the whole panel.
                     .child(
-                        Button::new("insp-delete", "删除此任务")
-                            .destructive()
-                            .size(ControlSize::Md)
-                            .full_width(true)
-                            .on_click(move |_, _, cx| {
-                                e_del.update(cx, |this, cx| this.delete_task(id, cx));
-                            }),
+                        div()
+                            .pt(px(6.0))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_end()
+                            .child(
+                                Button::new("insp-delete", "删除任务…")
+                                    .destructive_quiet()
+                                    .size(ControlSize::Md)
+                                    .on_click(move |_, window, cx| {
+                                        e_del.update(cx, |this, cx| this.request_delete(id, window, cx));
+                                    }),
+                            ),
                     )
                     .into_any_element()
             } else {
@@ -2715,6 +2764,54 @@ impl DemoApp {
             )
     }
 
+    fn render_delete_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tokens = cx.theme_tokens().clone();
+        let target = self.pending_delete_id.and_then(|id| self.tasks.iter().find(|task| task.id == id));
+        let title: SharedString = target.map(|task| task.title.clone()).unwrap_or_else(|| "所选任务".into());
+        let cancel = cx.entity().clone();
+        let confirm = cx.entity().clone();
+
+        Modal::new("demo-delete-modal", self.delete_modal_handle.clone(), "删除此任务？")
+            .width(px(390.0))
+            .initial_focus(self.delete_cancel_focus.clone())
+            .description("此操作会永久移除任务，无法撤销。")
+            .body(
+                div()
+                    .px(px(6.0))
+                    .py(px(8.0))
+                    .text_size(tokens.typography.body)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tokens.text.primary)
+                    .child(title),
+            )
+            // Intentionally no dialog-wide Enter confirmation: the initial
+            // focused Cancel action is safe, Tab reaches the explicit Delete button.
+            .footer(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(8.0))
+                    .child(
+                        Button::new("delete-cancel", "取消")
+                            .secondary()
+                            .size(ControlSize::Md)
+                            .track_focus(&self.delete_cancel_focus)
+                            .on_click(move |_, window, cx| {
+                                cancel.update(cx, |this, cx| this.cancel_delete(window, cx));
+                            }),
+                    )
+                    .child(
+                        Button::new("delete-confirm", "删除任务")
+                            .destructive()
+                            .size(ControlSize::Md)
+                            .disabled(target.is_none())
+                            .on_click(move |_, window, cx| {
+                                confirm.update(cx, |this, cx| this.confirm_delete(window, cx));
+                            }),
+                    ),
+            )
+    }
+
     fn render_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let cancel_handle = self.modal_handle.clone();
         let confirm_handle = self.modal_handle.clone();
@@ -2854,7 +2951,8 @@ impl Render for DemoApp {
                         ),
                 )
             })
-            .child(self.render_modal(cx));
+            .child(self.render_modal(cx))
+            .child(self.render_delete_modal(cx));
 
         if self.frame_mode == OuterFrameMode::CustomG4 {
             let outer_radius = self.effective_outer_radius(window);
@@ -2950,3 +3048,6 @@ fn main() {
         .detach();
     });
 }
+
+#[cfg(test)]
+mod interaction_tests;

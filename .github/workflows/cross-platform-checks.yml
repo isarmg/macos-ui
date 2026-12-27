@@ -32,3 +32,8 @@ jobs:
         env:
           GPUI_HEADLESS: "1"
         run: cargo test -p gallery --locked headless_gallery -- --ignored
+      - name: Real GPUI destructive-confirmation keyboard test (Linux headless)
+        if: runner.os == 'Linux'
+        env:
+          GPUI_HEADLESS: "1"
+        run: cargo test -p demo --locked headless_delete_confirmation -- --ignored

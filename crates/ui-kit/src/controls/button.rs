@@ -11,7 +11,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, BoxShadow, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement,
+    AnyElement, App, BoxShadow, ClickEvent, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
     div, point, prelude::FluentBuilder, px, relative, rgba,
 };
@@ -47,6 +47,8 @@ pub struct Button {
     open: bool,
     full_width: bool,
     radius_override: Option<Pixels>,
+    quiet_danger: bool,
+    focus_handle: Option<FocusHandle>,
     on_click: Option<ClickHandler>,
 }
 
@@ -64,6 +66,8 @@ impl Button {
             open: false,
             full_width: false,
             radius_override: None,
+            quiet_danger: false,
+            focus_handle: None,
             on_click: None,
         }
     }
@@ -75,31 +79,51 @@ impl Button {
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
+        self.quiet_danger = false;
         self
     }
 
     pub fn primary(mut self) -> Self {
         self.variant = ButtonVariant::Primary;
+        self.quiet_danger = false;
         self
     }
 
     pub fn secondary(mut self) -> Self {
         self.variant = ButtonVariant::Secondary;
+        self.quiet_danger = false;
         self
     }
 
     pub fn tinted(mut self) -> Self {
         self.variant = ButtonVariant::Tinted;
+        self.quiet_danger = false;
         self
     }
 
     pub fn ghost(mut self) -> Self {
         self.variant = ButtonVariant::Ghost;
+        self.quiet_danger = false;
         self
     }
 
     pub fn destructive(mut self) -> Self {
         self.variant = ButtonVariant::Destructive;
+        self.quiet_danger = false;
+        self
+    }
+
+    /// Secondary danger affordance. Use a filled destructive button only at the
+    /// explicit confirmation point, not as the primary visual emphasis of a page.
+    pub fn destructive_quiet(mut self) -> Self {
+        self.variant = ButtonVariant::Destructive;
+        self.quiet_danger = true;
+        self
+    }
+
+    /// Bind a caller-owned focus handle, e.g. the safe Cancel action in a dialog.
+    pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus_handle = Some(focus.clone());
         self
     }
 
@@ -186,6 +210,20 @@ impl RenderOnce for Button {
                     tokens.control.input_bg_disabled,
                     true,
                     Some((tokens.border.subtle, hairline)),
+                    None,
+                ),
+            )
+        } else if self.quiet_danger && self.variant == ButtonVariant::Destructive {
+            let ink = tokens.destructive_ink();
+            (
+                ink,
+                Vec::new(),
+                interactive_continuous_layer(
+                    corner_spec,
+                    gpui::transparent_black(),
+                    ink.opacity(if tokens.mode.is_dark() { 0.14 } else { 0.08 }),
+                    false,
+                    None,
                     None,
                 ),
             )
@@ -305,7 +343,7 @@ impl RenderOnce for Button {
         let hint_color =
             if self.disabled {
                 disabled_fg
-            } else if matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive) {
+            } else if !self.quiet_danger && matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive) {
                 tokens.text.on_accent
             } else {
                 tokens.text.tertiary
@@ -354,6 +392,9 @@ impl RenderOnce for Button {
                 )
             });
 
+        if let Some(focus) = self.focus_handle {
+            btn = btn.track_focus(&focus);
+        }
         if let Some(handler) = self.on_click {
             btn = btn.on_click(move |event, window, cx| handler(event, window, cx));
         }
