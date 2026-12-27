@@ -9,11 +9,10 @@
 use std::rc::Rc;
 
 use gpui::{
-    Animation, AnimationExt, App, Axis, ElementId, FontWeight, InteractiveElement, IntoElement,
+    Animation, AnimationExt, App, Axis, ElementId, InteractiveElement, IntoElement,
     ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::FluentBuilder, px,
-    relative,
 };
-use ui_theme::{ActiveThemeExt, ControlSize, MotionCurve, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, MotionCurve, PhysicalPixelGrid, RadiusScale};
 
 use crate::focus::apply_focus_ring;
 use crate::surface::{continuous_layer, interactive_continuous_layer, liquid_glass_layer};
@@ -87,10 +86,11 @@ impl RenderOnce for SegmentedControl {
         let hairline = grid.hairline();
 
         let text_scale = tokens.typography.scale;
-        let track_height = grid.snap_even(self.size.scaled_height(text_scale));
+        let metrics = CapsuleMetrics::resolve(self.size, text_scale, grid);
         let track_inset = grid.snap(px(2.0));
-        let h_pad = grid.snap(self.size.scaled_horizontal_padding(text_scale));
-        let font_sz = self.size.scaled_font_size(text_scale);
+        let track_height = metrics.enclosing_track_height(track_inset);
+        let h_pad = metrics.padding;
+        let font_sz = metrics.text_size;
         let track_radius = RadiusScale::capsule(track_height);
         let track_spec = tokens.capsule_corner(track_height);
         let thumb_radius = RadiusScale::concentric(track_radius, track_inset);
@@ -130,28 +130,30 @@ impl RenderOnce for SegmentedControl {
             let tab_id = ElementId::Name(format!("{}-seg-{}", self.id, idx).into());
             let audit = super::capsule_audit_box(format!("segment-{}-{}", self.id, idx), item.label.clone());
 
+            let fg = if is_selected { item_tokens.text.primary } else { item_tokens.text.secondary };
+            let label = super::capsule_label::centered_label(item.label.clone(), metrics, fg, window, cx);
             let mut tab = gpui_base::Tab::new(tab_id)
                 .selected(is_selected)
                 .disabled(item.disabled)
                 .set_position(idx + 1, total)
                 .accessibility_label(item.label.clone())
                 .relative()
-                .h_full()
+                .h(metrics.height)
+                .min_w(metrics.height)
                 .px(h_pad)
                 .rounded(thumb_radius)
                 .flex()
                 .items_center()
                 .justify_center()
+                .font(super::capsule_label::label_font(metrics, cx))
                 .text_size(font_sz)
-                .line_height(relative(1.0))
+                .line_height(metrics.line_height)
                 .when(is_selected, |s| {
                     s.text_color(item_tokens.text.primary)
-                        .font_weight(FontWeight::MEDIUM)
                         .shadow(thumb_shadow.clone())
                 })
                 .when(!is_selected, |s| {
                     s.text_color(item_tokens.text.secondary)
-                        .font_weight(FontWeight::NORMAL)
                         .hover(move |h| h.text_color(item_tokens.text.primary))
                 })
                 .focus_visible(move |s| apply_focus_ring(s, &item_tokens))
@@ -176,7 +178,7 @@ impl RenderOnce for SegmentedControl {
                     )
                 })
                 .when_some(audit, |tab, a| tab.child(a))
-                .child(div().relative().child(item.label));
+                .child(label);
 
             if let Some(handler) = on_change {
                 tab = tab.on_click(move |_, window, cx| {

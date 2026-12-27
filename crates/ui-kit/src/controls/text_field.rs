@@ -7,7 +7,7 @@ use gpui::{
     RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
 use gpui_base::{Input, InputBase, input::InputState};
-use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
 
 use crate::focus::focus_ring_shadow;
 use crate::surface::continuous_layer;
@@ -94,14 +94,15 @@ impl RenderOnce for TextField {
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
         let scale = tokens.typography.scale;
-        let height = grid.snap_even(self.size.scaled_height(scale));
+        let metrics = CapsuleMetrics::resolve(self.size, scale, grid);
+        let height = metrics.height;
         let (radius, corner_spec) = if self.capsule {
             (RadiusScale::capsule(height), tokens.capsule_corner(height))
         } else {
             let r = self.size.radius(&tokens.radius);
             (r, tokens.corner(r))
         };
-        let horizontal_pad = if self.capsule { px(10.0) } else { px(8.0) };
+        let horizontal_pad = if self.capsule { metrics.padding } else { grid.snap(px(8.0)) };
 
         let is_focused = super::sync_input_focus(&self.state, self.disabled, window, cx);
         let has_value = !self.state.read(cx).value().is_empty();
@@ -141,8 +142,10 @@ impl RenderOnce for TextField {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(6.0))
-            .text_size(self.size.scaled_font_size(scale))
+            .gap(metrics.gap)
+            .font(super::capsule_label::label_font(metrics, cx))
+            .text_size(metrics.text_size)
+            .line_height(metrics.line_height)
             .text_color(tokens.text.primary)
             .when(!focus_shadows.is_empty(), |s| s.shadow(focus_shadows));
 

@@ -13,6 +13,7 @@
 //!   - Grouped L1 Card: `10pt` G⁴; Checkbox `14×14pt`: `3.5pt` G⁴.
 
 use gpui::{FontWeight, Pixels, px};
+use crate::PhysicalPixelGrid;
 
 /// Apple App Icon squircle ratio (`R ≈ 0.2237 × S`, e.g. ~229px on a 1024px icon).
 pub const APPLE_APP_ICON_RADIUS_RATIO: f32 = 0.2237;
@@ -94,6 +95,51 @@ impl ControlSize {
             Self::Sm => scale.control,
             Self::Md | Self::Xl => scale.control_md,
         }
+    }
+}
+
+
+/// One source of truth for the **visible** text capsule, independent of
+/// semantic/color state and of enclosing tracks or field housing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CapsuleMetrics {
+    pub height: Pixels,
+    pub padding: Pixels,
+    pub gap: Pixels,
+    pub text_size: Pixels,
+    pub line_height: Pixels,
+    pub weight: FontWeight,
+    pub icon_size: Pixels,
+}
+
+impl CapsuleMetrics {
+    pub fn resolve(size: ControlSize, text_scale: TextScale, grid: PhysicalPixelGrid) -> Self {
+        let text_size = size.scaled_font_size(text_scale);
+        let line_height = TypographyScale::for_scale(text_scale).spec(size.text_style()).line_height;
+        Self {
+            height: grid.snap_even(size.scaled_height(text_scale)),
+            padding: grid.snap(size.scaled_horizontal_padding(text_scale)),
+            gap: grid.snap(px(5.0)),
+            text_size,
+            line_height: grid.snap_even(line_height),
+            // The same bundled physical Open Sans Regular face is used for
+            // every capsule state. Selection/importance is expressed in
+            // color and surface, not a different font advance.
+            weight: FontWeight::NORMAL,
+            icon_size: grid.snap_even(px(if size == ControlSize::Xs { 12.0 } else { 14.0 })),
+        }
+    }
+
+    /// Text/icon group width uses an even physical-pixel envelope so both
+    /// sides have identical room; never rounds down and clips a glyph.
+    pub fn label_width(self, advance: Pixels, grid: PhysicalPixelGrid) -> Pixels {
+        grid.snap_even_ceil(advance)
+    }
+
+    /// A nested segmented thumb has the same visible capsule height.
+    /// Its enclosing track grows by the two independent snapped insets.
+    pub fn enclosing_track_height(self, inset: Pixels) -> Pixels {
+        self.height + inset * 2.0
     }
 }
 
@@ -380,6 +426,25 @@ mod tests {
         assert_eq!(ControlSize::Sm.text_style(), TextStyle::Body);
         assert_eq!(ControlSize::Xs.text_style(), TextStyle::Footnote);
         assert!(ControlSize::Sm.scaled_height(TextScale::Large) > ControlSize::Sm.height());
+    }
+
+    #[test]
+    fn capsule_contract_has_even_physical_geometry_at_every_scale() {
+        for dpi in [1.0, 1.25, 1.5, 2.0] {
+            let grid = PhysicalPixelGrid::new(dpi);
+            for density in [TextScale::Compact, TextScale::Standard, TextScale::Comfortable, TextScale::Large] {
+                for size in [ControlSize::Xs, ControlSize::Sm, ControlSize::Md, ControlSize::Xl] {
+                    let m = CapsuleMetrics::resolve(size, density, grid);
+                    let phys = |v: Pixels| (f32::from(v) * dpi).round() as i32;
+                    assert_eq!(phys(m.height) % 2, 0);
+                    assert_eq!(phys(m.line_height) % 2, 0);
+                    assert!(m.line_height < m.height);
+                    assert!(m.label_width(px(21.3),grid) >= px(21.3));
+                    let inset = grid.snap(px(2.0));
+                    assert_eq!(phys(m.enclosing_track_height(inset)), phys(m.height) + 2 * phys(inset));
+                }
+            }
+        }
     }
 
     #[test]

@@ -8,7 +8,7 @@ use gpui::{
     RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
 use gpui_base::{Input, InputBase, input::InputState};
-use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid};
 
 use crate::focus::focus_ring_shadow;
 use crate::overlay::{MenuItem, MenuList, Popover, PopoverAnchor};
@@ -67,7 +67,8 @@ impl RenderOnce for ComboBox {
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
         let scale = tokens.typography.scale;
-        let height = grid.snap_even(self.size.scaled_height(scale));
+        let metrics = CapsuleMetrics::resolve(self.size, scale, grid);
+        let height = metrics.height;
         let radius = self.size.radius(&tokens.radius);
         let spec = tokens.corner(radius);
         let is_focused = super::sync_input_focus(&self.state, self.disabled, window, cx);
@@ -189,8 +190,10 @@ impl RenderOnce for ComboBox {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(6.0))
-            .text_size(self.size.scaled_font_size(scale))
+            .gap(metrics.gap)
+            .font(super::capsule_label::label_font(metrics, cx))
+            .text_size(metrics.text_size)
+            .line_height(metrics.line_height)
             .text_color(tokens.text.primary)
             .when(!focus_shadows.is_empty(), |s| s.shadow(focus_shadows))
             .child(continuous_layer(

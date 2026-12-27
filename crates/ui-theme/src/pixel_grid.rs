@@ -68,6 +68,12 @@ impl PhysicalPixelGrid {
         px(even_phys.max(2.0) / self.scale_factor)
     }
 
+    /// Ceil to an even physical-pixel envelope; positive content never clips.
+    pub fn snap_even_ceil(self, logical: Pixels) -> Pixels {
+        let v: f32 = logical.into();
+        px(((v * self.scale_factor * 0.5).ceil() * 2.0).max(0.0) / self.scale_factor)
+    }
+
     /// Snaps upwards so borders/containers never round down below the requested size.
     pub fn snap_ceil(self, logical: Pixels) -> Pixels {
         let v: f32 = logical.into();

@@ -23,7 +23,7 @@ pub use continuous_corner::{
     ContinuousCornerSpec, CornerCurve, g4_setback_ratio,
 };
 pub use metrics::{
-    ControlSize, RadiusScale, SpacingScale, TextScale, TextStyle, TextStyleSpec, TypographyScale,
+    CapsuleMetrics, ControlSize, RadiusScale, SpacingScale, TextScale, TextStyle, TextStyleSpec, TypographyScale,
 };
 pub use motion::{MotionCurve, MotionTokens};
 pub use palette::{accent_swatch, resolve_tokens};

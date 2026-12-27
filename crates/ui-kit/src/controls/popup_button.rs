@@ -12,7 +12,7 @@ use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder, RenderOnce,
     SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
 
 use crate::overlay::{MenuItem, MenuList, Popover, PopoverAnchor};
 use crate::surface::interactive_glass_layer;
@@ -92,7 +92,8 @@ impl RenderOnce for PopUpButton {
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
         let scale = tokens.typography.scale;
-        let height = grid.snap_even(self.size.scaled_height(scale));
+        let metrics = CapsuleMetrics::resolve(self.size, scale, grid);
+        let height = metrics.height;
         let radius = RadiusScale::capsule(height);
         let spec = tokens.capsule_corner(height);
         let is_active = tokens.activity.is_active();
@@ -116,8 +117,8 @@ impl RenderOnce for PopUpButton {
         };
 
         let chevron_orb = div()
-            .w(px(16.0))
-            .h(px(16.0))
+            .w(metrics.icon_size)
+            .h(metrics.icon_size)
             .rounded(px(999.0))
             .bg(chevron_bg)
             .flex()
@@ -161,22 +162,24 @@ impl RenderOnce for PopUpButton {
 
         let trigger_id = ElementId::Name(format!("{}-trigger", self.id).into());
         let audit = super::capsule_audit_box(format!("popup-{}", self.id), selected_label.clone());
+        let label = super::capsule_label::centered_label(selected_label.clone(), metrics, tokens.text.primary, window, cx);
         let trigger = gpui_base::Button::new(trigger_id)
             .accessibility_label(selected_label.clone())
             .relative()
             .h(height)
-            .pl(px(10.0))
-            .pr(px(4.0))
+            .min_w(height)
+            .px(metrics.padding)
             .rounded(radius)
             .shadow(tokens.glass.platter_shadow.clone())
             .when_some(self.min_width, |el, w| el.min_w(w))
             .flex()
             .flex_row()
             .items_center()
-            .justify_between()
-            .gap(px(8.0))
-            .text_size(self.size.scaled_font_size(scale))
-            .line_height(gpui::relative(1.0))
+            .justify_center()
+            .gap(metrics.gap)
+            .font(super::capsule_label::label_font(metrics, cx))
+            .text_size(metrics.text_size)
+            .line_height(metrics.line_height)
             .text_color(tokens.text.primary)
             .hover(|s| s)
             .child(interactive_glass_layer(
@@ -193,7 +196,7 @@ impl RenderOnce for PopUpButton {
                 false,
             ))
             .when_some(audit, |b, a| b.child(a))
-            .child(div().relative().child(selected_label))
+            .child(label)
             .child(div().relative().child(chevron_orb));
 
         let options = self.options;

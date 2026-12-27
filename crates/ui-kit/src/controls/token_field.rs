@@ -4,10 +4,10 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, PathBuilder,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder,
     RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
 
 use crate::surface::continuous_layer;
 
@@ -19,6 +19,7 @@ pub struct TokenField {
     tokens: Vec<SharedString>,
     placeholder: SharedString,
     on_remove: Option<RemoveHandler>,
+    chip_size: ControlSize,
 }
 
 impl TokenField {
@@ -31,7 +32,13 @@ impl TokenField {
             tokens: tokens.into_iter().map(Into::into).collect(),
             placeholder: "暂无标签".into(),
             on_remove: None,
+            chip_size: ControlSize::Xs,
         }
+    }
+
+    pub fn chip_size(mut self, size: ControlSize) -> Self {
+        self.chip_size = size;
+        self
     }
 
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
@@ -55,7 +62,8 @@ impl RenderOnce for TokenField {
         let hairline = grid.hairline();
         let spec = theme.corner(theme.radius.control);
 
-        let chip_h = grid.snap_even(ControlSize::Xs.scaled_height(theme.typography.scale));
+        let metrics = CapsuleMetrics::resolve(self.chip_size, theme.typography.scale, grid);
+        let chip_h = metrics.height;
         let mut row = div()
             .relative()
             .flex()
@@ -80,20 +88,22 @@ impl RenderOnce for TokenField {
                 let rm_id = ElementId::Name(format!("{}-rm-{}", self.id, idx).into());
 
                 let audit = super::capsule_audit_box(format!("chip-{}-{}", self.id, idx), tok.clone());
-                let chip_spec = theme.corner(px(3.5));
+                let label = super::capsule_label::centered_label(tok.clone(), metrics, chip_fg, window, cx);
+                let chip_spec = theme.capsule_corner(chip_h);
                 let mut chip = div()
                     .relative()
                     .h(chip_h)
-                    .pl(px(7.0))
-                    .pr(px(4.0))
-                    .rounded(px(3.5))
+                    .min_w(chip_h)
+                    .px(metrics.padding)
+                    .rounded(RadiusScale::capsule(chip_h))
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(4.0))
-                    .text_size(theme.typography.footnote)
-                    .line_height(gpui::relative(1.0))
-                    .font_weight(FontWeight::MEDIUM)
+                    .justify_center()
+                    .gap(metrics.gap)
+                    .font(super::capsule_label::label_font(metrics, cx))
+                    .text_size(metrics.text_size)
+                    .line_height(metrics.line_height)
                     .text_color(chip_fg)
                     .child(continuous_layer(
                         chip_spec,
@@ -102,7 +112,7 @@ impl RenderOnce for TokenField {
                         None,
                     ))
                     .when_some(audit, |b, a| b.child(a))
-                    .child(div().relative().child(tok));
+                    .child(label);
 
                 if let Some(h) = rm_handler {
                     let x_col = chip_fg.opacity(0.78);
@@ -111,8 +121,8 @@ impl RenderOnce for TokenField {
                         div()
                             .id(rm_id)
                             .relative()
-                            .w(px(14.0))
-                            .h(px(14.0))
+                            .w(metrics.icon_size)
+                            .h(metrics.icon_size)
                             .rounded(px(999.0))
                             .flex()
                             .items_center()
@@ -151,7 +161,7 @@ impl RenderOnce for TokenField {
         div()
             .relative()
             .w_full()
-            .min_h(px(28.0))
+            .min_h(chip_h + grid.snap(px(4.0)) * 2.0)
             .p(px(3.0))
             .rounded(theme.radius.control)
             .child(continuous_layer(

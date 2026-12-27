@@ -46,13 +46,8 @@ impl Render for CapsuleAudit {
                     .child(cell(Button::new(mk("ghost"),label).ghost().size(size)))
                     .child(cell(Button::new(mk("danger"),label).destructive().size(size)))
                     .child(cell(SegmentedControl::new(mk("segment"),[SegmentItem::new("selected",label)],"selected").size(size)));
-                if size == ControlSize::Xs {
-                    row = row.child(cell(Badge::new(label).accent()))
-                        .child(cell(div().w(px(84.0)).child(TokenField::new(mk("chip"),[label]))));
-                } else {
-                    row = row.child(cell(div().text_size(px(10.0)).child("Xs only")))
-                        .child(cell(div().text_size(px(10.0)).child("Xs only")));
-                }
+                row = row.child(cell(Badge::new(label).accent().size(size)))
+                    .child(cell(div().w(px(84.0)).child(TokenField::new(mk("chip"),[label]).chip_size(size))));
                 root = root.child(row);
             }
         }
@@ -60,6 +55,9 @@ impl Render for CapsuleAudit {
             .child(Button::new("audit-icon","Ag9").secondary().size(ControlSize::Sm)
                 .leading_icon(div().w(px(10.0)).h(px(10.0)).rounded(px(2.0)).bg(tokens.text.primary)))
             .child(PopUpButton::new("audit-popup",[PopUpOption::new("a","Ag9")],"a"))
-            .child(Button::new("audit-disabled","Ag9").disabled(true).size(ControlSize::Sm)))
+            .child(Button::new("audit-disabled","Ag9").disabled(true).size(ControlSize::Sm))
+            .child(SegmentedControl::new("audit-paired",[SegmentItem::new("a","Ag9"), SegmentItem::new("b","Ag9")],"a").size(ControlSize::Sm))
+            .child(Badge::new("Ag9").size(ControlSize::Sm))
+            .child(div().w(px(130.0)).flex().child(Button::new("audit-clamped","非常长的文本 Long label").secondary().size(ControlSize::Sm).full_width(true))))
     }
 }

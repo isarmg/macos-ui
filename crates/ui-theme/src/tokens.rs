@@ -351,9 +351,9 @@ impl ThemeTokens {
     /// Destructive ink on neutral surfaces; use the filled token only on filled controls.
     pub fn destructive_ink(&self) -> Hsla {
         if self.mode.is_dark() {
-            Hsla::from(gpui::rgba(0xFFAAA8FF))
+            Hsla::from(gpui::rgba(0xE1B8B4FF))
         } else {
-            Hsla::from(gpui::rgba(0x982629FF))
+            Hsla::from(gpui::rgba(0x834946FF))
         }
     }
 

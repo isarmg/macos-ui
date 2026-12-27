@@ -2,6 +2,7 @@
 
 pub mod badge;
 pub mod button;
+mod capsule_label;
 pub mod checkbox;
 pub mod color_well;
 pub mod combo_box;

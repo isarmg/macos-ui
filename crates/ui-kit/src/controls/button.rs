@@ -11,12 +11,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, BoxShadow, ClickEvent, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    AnyElement, App, BoxShadow, ClickEvent, ElementId, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
-    div, point, prelude::FluentBuilder, px, relative, rgba,
+    div, point, prelude::FluentBuilder, px, rgba,
 };
 use gpui_base::Selectable;
-use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid};
 
 use crate::focus::apply_focus_ring;
 use crate::surface::{interactive_continuous_layer, interactive_glass_layer};
@@ -189,13 +189,14 @@ impl RenderOnce for Button {
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
         let text_scale = tokens.typography.scale;
-        let height = grid.snap_even(self.size.scaled_height(text_scale));
-        let h_pad = grid.snap(self.size.scaled_horizontal_padding(text_scale));
-        let font_sz = self.size.scaled_font_size(text_scale);
+        let metrics = CapsuleMetrics::resolve(self.size, text_scale, grid);
+        let height = metrics.height;
+        let h_pad = metrics.padding;
+        let font_sz = metrics.text_size;
         // Unified True Single-Sided G⁴ Continuous Capsule (`β = 40°`).
         let (radius, corner_spec) = match self.radius_override {
             Some(r) => (r, tokens.corner(r)),
-            None => (tokens.control_radius(self.size), tokens.capsule_corner(height)),
+            None => (ui_theme::RadiusScale::capsule(height), tokens.capsule_corner(height)),
         };
         let is_active = tokens.activity.is_active();
 
@@ -340,7 +341,8 @@ impl RenderOnce for Button {
         };
 
         let disabled_fg = tokens.text.disabled;
-        let footnote_sz = tokens.typography.footnote;
+        let label = super::capsule_label::centered_label(self.label.clone(), metrics, fg, window, cx);
+        let hint_metrics = CapsuleMetrics::resolve(ControlSize::Xs, text_scale, grid);
         let hint_color =
             if self.disabled {
                 disabled_fg
@@ -356,22 +358,18 @@ impl RenderOnce for Button {
             .accessibility_label(self.label.clone())
             .relative()
             .h(height)
+            .min_w(height)
             .px(h_pad)
             .rounded(radius)
             .flex()
             .flex_row()
             .items_center()
             .justify_center()
-            .gap(px(5.0))
+            .gap(metrics.gap)
             .text_color(fg)
+            .font(super::capsule_label::label_font(metrics, cx))
             .text_size(font_sz)
-            .line_height(relative(1.25))
-            .font_weight(match self.variant {
-                ButtonVariant::Primary | ButtonVariant::Tinted | ButtonVariant::Destructive => {
-                    FontWeight::MEDIUM
-                }
-                _ => FontWeight::NORMAL,
-            })
+            .line_height(metrics.line_height)
             .when(self.full_width, |s| s.w_full())
             .when(!shadows.is_empty(), |s| s.shadow(shadows))
             // Keep GPUI hover/active reactivity engaged so the continuous canvas repaints on hover.
@@ -383,14 +381,10 @@ impl RenderOnce for Button {
             .when_some(self.leading_icon, |this, icon| {
                 this.child(div().relative().flex_shrink_0().child(icon))
             })
-            .child(div().relative().child(self.label))
+            .child(label)
             .when_some(self.shortcut_hint, |this, hint| {
                 this.child(
-                    div()
-                        .relative()
-                        .text_size(footnote_sz)
-                        .text_color(hint_color)
-                        .child(hint),
+                    super::capsule_label::centered_label(hint, hint_metrics, hint_color, window, cx).text_color(hint_color),
                 )
             });
 

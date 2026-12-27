@@ -79,3 +79,12 @@ cargo run -p demo -- --compare-window --layout-stress --appearance=light
 ```
 
 `--layout-stress` 仅向普通示例数据加入可重复的中文、日文、韩文、英文和长标识符。真实 X11 脚本通过鼠标滚轮滚动详情、点击固定的删除确认按钮并取消，不使用替代绘图。测试仍不代表各 OS 生产环境中所有字体、输入法和 DPI 配置下的逐像素一致性。
+
+### 8. 胶囊尺寸与字体视觉契约
+
+`CapsuleMetrics` 定义同规格可见胶囊（Xs/Sm/Md/Xl），颜色、禁用、选中状态不更改字体、字号、字重、行箱、内边距。按钮/分段可见滑块/Badge/Token chip 的同规格同标签共享一个字形 advance 的偶数物理像素包络；分段外轨额外增加两个独立2px内缩，不能把外轨与内胶囊混为一谈。带图标、快捷键、可移除芯片和指定最小/满宽的控件属于组合内容，宽度应为其内容组加对称留白。标签按实际字体回退和字形边界做有界的物理网格光学修正，保留原生 GPUI 文本与无障碍标签。
+
+```bash
+cargo run -p gallery -- --capsule-audit --appearance=light
+````
+实际 audit 截图由 Linux 100/150%、macOS 和 Windows 运行真实控件生成。启用 `MACOS_UI_CAPSULE_AUDIT=1` 后记录绝对画布测得的真实逻辑坐标；`scripts/measure-capsules.py` 读取原始 PNG，输出实际物理边界和墨迹中心偏差 CSV。字体回退不同仍可能造成跨平台字形差异，不能把原生抗锯齿 differences 当作布局不一致。

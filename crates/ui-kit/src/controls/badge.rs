@@ -1,10 +1,10 @@
 //! Apple Finder `TagDot` (7-color tag circles with selection-aware halo) and semantic `Badge`.
 
 use gpui::{
-    App, FontWeight, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
+    App, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
     div, prelude::FluentBuilder, px, rgba,
 };
-use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
 
 use crate::surface::continuous_layer;
 
@@ -22,13 +22,13 @@ pub enum FinderTagColor {
 impl FinderTagColor {
     pub fn color(self) -> Hsla {
         match self {
-            Self::Red => Hsla::from(rgba(0xFF453AFF)),
-            Self::Orange => Hsla::from(rgba(0xFF9F0AFF)),
-            Self::Yellow => Hsla::from(rgba(0xFFD60AFF)),
-            Self::Green => Hsla::from(rgba(0x30D158FF)),
-            Self::Blue => Hsla::from(rgba(0x0A84FFFF)),
-            Self::Purple => Hsla::from(rgba(0xBF5AF2FF)),
-            Self::Gray => Hsla::from(rgba(0x8E8E93FF)),
+            Self::Red => Hsla::from(rgba(0xA96C68FF)),
+            Self::Orange => Hsla::from(rgba(0xA67A50FF)),
+            Self::Yellow => Hsla::from(rgba(0x9A8B55FF)),
+            Self::Green => Hsla::from(rgba(0x5C8B74FF)),
+            Self::Blue => Hsla::from(rgba(0x587D9BFF)),
+            Self::Purple => Hsla::from(rgba(0x826F9BFF)),
+            Self::Gray => Hsla::from(rgba(0x7C848DFF)),
         }
     }
 }
@@ -88,6 +88,7 @@ pub struct Badge {
     label: SharedString,
     variant: BadgeVariant,
     capsule: bool,
+    size: ControlSize,
 }
 
 impl Badge {
@@ -96,6 +97,7 @@ impl Badge {
             label: label.into(),
             variant: BadgeVariant::Neutral,
             capsule: true,
+            size: ControlSize::Xs,
         }
     }
 
@@ -124,6 +126,12 @@ impl Badge {
         self
     }
 
+    /// Explicitly choose the same visible capsule specification as buttons.
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
+        self
+    }
+
     pub fn capsule(mut self, capsule: bool) -> Self {
         self.capsule = capsule;
         self
@@ -132,12 +140,14 @@ impl Badge {
 
 impl RenderOnce for Badge {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let audit = super::capsule_audit_box(format!("badge-{:?}-{}", self.variant, self.label), self.label.clone());
-        let tokens = cx.theme_tokens();
-        let hairline = PhysicalPixelGrid::from_window(window).hairline();
+        let audit = super::capsule_audit_box(format!("badge-{:?}-{:?}-{}", self.size, self.variant, self.label), self.label.clone());
+        let tokens = cx.theme_tokens().clone();
+        let grid = PhysicalPixelGrid::from_window(window);
+        let hairline = grid.hairline();
+        let metrics = CapsuleMetrics::resolve(self.size, tokens.typography.scale, grid);
         let is_dark = tokens.mode.is_dark();
         let radius = if self.capsule {
-            px(999.0)
+            RadiusScale::capsule(metrics.height)
         } else {
             tokens.radius.badge
         };
@@ -155,17 +165,17 @@ impl RenderOnce for Badge {
             ),
             BadgeVariant::Success => {
                 let c = if is_dark {
-                    Hsla::from(rgba(0x30D158FF))
+                    Hsla::from(rgba(0xB1D0BCFF))
                 } else {
-                    Hsla::from(rgba(0x195F38FF))
+                    Hsla::from(rgba(0x406B51FF))
                 };
                 (c.opacity(if is_dark { 0.20 } else { 0.12 }), c, c.opacity(0.24))
             }
             BadgeVariant::Warning => {
                 let c = if is_dark {
-                    Hsla::from(rgba(0xFF9F0AFF))
+                    Hsla::from(rgba(0xD9BD9DFF))
                 } else {
-                    Hsla::from(rgba(0x87400CFF))
+                    Hsla::from(rgba(0x7D553BFF))
                 };
                 (c.opacity(if is_dark { 0.20 } else { 0.12 }), c, c.opacity(0.24))
             }
@@ -176,20 +186,24 @@ impl RenderOnce for Badge {
         };
 
         let badge_spec = if self.capsule {
-            tokens.capsule_corner(px(18.0))
+            tokens.capsule_corner(metrics.height)
         } else {
             tokens.corner(tokens.radius.badge)
         };
 
+        let label = super::capsule_label::centered_label(self.label.clone(), metrics, fg, window, cx);
         div()
             .relative()
-            .px(px(7.0))
-            .py(px(1.5))
+            .h(metrics.height)
+            .min_w(metrics.height)
+            .px(metrics.padding)
             .rounded(radius)
-            .text_size(tokens.typography.caption)
-            .when(!matches!(self.variant, BadgeVariant::Neutral), |el| {
-                el.font_weight(FontWeight::MEDIUM)
-            })
+            .flex()
+            .items_center()
+            .justify_center()
+            .font(super::capsule_label::label_font(metrics, cx))
+            .text_size(metrics.text_size)
+            .line_height(metrics.line_height)
             .text_color(fg)
             .child(continuous_layer(
                 badge_spec,
@@ -198,6 +212,6 @@ impl RenderOnce for Badge {
                 None,
             ))
             .when_some(audit, |b, a| b.child(a))
-            .child(div().relative().child(self.label))
+            .child(label)
     }
 }
