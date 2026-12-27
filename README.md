@@ -86,5 +86,8 @@ cargo run -p demo -- --compare-window --layout-stress --appearance=light
 
 ```bash
 cargo run -p gallery -- --capsule-audit --appearance=light
-````
-实际 audit 截图由 Linux 100/150%、macOS 和 Windows 运行真实控件生成。启用 `MACOS_UI_CAPSULE_AUDIT=1` 后记录绝对画布测得的真实逻辑坐标；`scripts/measure-capsules.py` 读取原始 PNG，输出实际物理边界和墨迹中心偏差 CSV。字体回退不同仍可能造成跨平台字形差异，不能把原生抗锯齿 differences 当作布局不一致。
+cargo run -p gallery -- --capsule-audit --audit-large-sizes --audit-text=large --appearance=dark
+```
+实际 audit 截图由 Linux 100/150%、macOS 和 Windows 运行真实控件生成。Linux 覆盖四种字体密度、Xs/Sm/Md/Xl 和亮暗主题，macOS / Windows 覆盖标准字体及大号字体；原生桌面的 DPI 以真实窗口回报为准。启用 `MACOS_UI_CAPSULE_AUDIT=1` 后记录绝对画布测得的真实逻辑坐标；`scripts/measure-capsules.py` 读取原始 PNG，输出实际物理边界和墨迹中心偏差 CSV。字体回退不同仍可能造成跨平台字形差异，不能把原生抗锯齿 differences 当作布局不一致。
+
+验收脚本要求所有预期画面存在，检查同组八种控件尺寸、语义状态及图标/文字组合的实际墨迹中心（±2 物理像素），并记录栅格反差估计。Popup 含有色圆形图标，测量其完整图标+文字组而非仅白色箭头。灰色禁用分段仍保留原尺寸和选中状态，但无可交互高光/动画；栅格反差不是 WCAG 名义色值合规证明，名义色值对比度另有主题单元测试。

@@ -21,7 +21,19 @@ def nearest_int(value):
 def measure(folder: Path, strict: bool):
     all_rows = []
     violations = []
-    for png in sorted(folder.glob("capsule-audit*.png")):
+    pngs = sorted(folder.glob("capsule-audit*.png"))
+    if strict:
+        names = {p.stem for p in pngs}
+        if any(n.endswith("-macos") for n in names):
+            expected = {"capsule-audit-macos","capsule-audit-md-xl-macos","capsule-audit-md-xl-large-dark-macos"}
+        elif any(n.endswith("-windows") for n in names):
+            expected = {"capsule-audit-windows","capsule-audit-md-xl-windows","capsule-audit-md-xl-large-dark-windows"}
+        else:
+            expected = {"capsule-audit-light-100","capsule-audit-light-150","capsule-audit-md-xl-light-100",
+                "capsule-audit-md-xl-large-dark-150","capsule-audit-compact-dark-100","capsule-audit-md-xl-comfortable-light-100"}
+        if not expected <= names:
+            violations.append(f"Missing real audit pages: {sorted(expected-names)}")
+    for png in pngs:
         logs = list(folder.glob(png.stem + "*.log"))
         boxes = {}
         for log in logs:
@@ -50,7 +62,7 @@ def measure(folder: Path, strict: bool):
                 group = (group[1], int(group[2]))
             X,Y,W,H = [round(v*scale) for v in (x,y,w,h)]
             # Work only inside the stable central text area, excluding glass
-            # rim, rounded ends, and contact shadow. Audit always uses light.
+            # rim, rounded ends, and contact shadow. Both themes are audited.
             xm = round((3 if key.startswith("chip-") else 5)*scale)
             ym = round(2.5*scale)
             bright = dark or key.endswith("primary") or key.endswith("danger")
@@ -61,7 +73,11 @@ def measure(folder: Path, strict: bool):
                 for xx in range(max(0,X+xm), min(img.width,X+W-xm)):
                     r,g,b = img.getpixel((xx,yy))
                     ink = 0.2126*r+0.7152*g+0.0722*b
-                    if (ink >= threshold if bright else ink <= threshold):
+                    # The popup group contains a colored circular icon, not
+                    # just its white arrow. Include the real blue orb in the
+                    # envelope even when its luminance is below dark-theme ink.
+                    orb = key == "popup-audit-popup" and xx >= X+W/2 and b-r > 25 and b-g > 12
+                    if (ink >= threshold if bright else ink <= threshold) or orb:
                         pts.append((xx,yy))
             if pts:
                 x0,y0=min(p[0] for p in pts),min(p[1] for p in pts)
