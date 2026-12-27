@@ -1,0 +1,41 @@
+name: Render real GPUI Linux windows
+
+on:
+  push:
+    branches: ["visual/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: linux-visual-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux runtime, X11 display, and screenshot tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libx11-dev libx11-xcb-dev libssl-dev libdbus-1-dev libasound2-dev pkg-config clang cmake fonts-noto-cjk mesa-vulkan-drivers xvfb xauth xdotool openbox imagemagick
+      - name: Build real Gallery and Focus Desk applications
+        run: cargo build --locked -p gallery -p demo
+      - name: Render and capture living desktop windows
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          WGPU_BACKEND: vulkan
+        run: |
+          mkdir -p screenshots
+          xvfb-run -a -s "-screen 0 1440x1000x24 +extension RANDR" bash scripts/render-linux-smoke.sh
+      - name: Upload the real application capture and runtime logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-real-gpui-screenshots
+          path: screenshots/
+          if-no-files-found: warn
