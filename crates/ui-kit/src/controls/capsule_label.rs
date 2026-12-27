@@ -84,10 +84,10 @@ pub(crate) fn centered_label_layout(
             } else { (x,y,r,t) });
         }
         let bounds = if !using_bundled && cjk {
-            // Canonical ideographic em box with y-up center at 0.40em;
+            // Canonical ideographic em box with y-up center at 0.39em;
             // actual native outlines differ, so avoid platform-driven
             // horizontal padding changes for equivalent CJK strings.
-            gpui::Bounds::new(gpui::point(metrics.text_size * 0.05, metrics.text_size * -0.10),
+            gpui::Bounds::new(gpui::point(metrics.text_size * 0.05, metrics.text_size * -0.11),
                 gpui::size(metrics.text_size * 0.90, metrics.text_size))
         } else if em_box_only {
             // An unmeasurable non-CJK fallback retains standard alignment,
@@ -111,7 +111,12 @@ pub(crate) fn centered_label_layout(
         let x = (f32::from(line.width()) - ink_min_x - ink_max_x) * 0.5;
         let baseline_from_center = f32::from(line.ascent - line.descent) * 0.5;
         let y = (ink_min_y + ink_max_y) * 0.5 - baseline_from_center;
-        (grid.snap(px(x.clamp(-2.0, 2.0))), grid.snap(px(y.clamp(-3.0, 3.0))))
+        // Large caller-defined text requires a proportional optical
+        // correction; the previous fixed 3px cap artificially biased
+        // 27-30px glyphs downward. Keep small-text limits unchanged.
+        let y_limit=(f32::from(metrics.text_size)*0.25).max(3.0);
+        let x_limit=(f32::from(metrics.text_size)*0.12).max(2.0);
+        (grid.snap(px(x.clamp(-x_limit,x_limit))), grid.snap(px(y.clamp(-y_limit,y_limit))))
     } else { (px(0.0), px(0.0)) };
     if std::env::var("MACOS_UI_CAPSULE_AUDIT").as_deref() == Ok("1") {
         eprintln!("LABEL_INK\t{}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}",
@@ -127,10 +132,10 @@ pub(crate) fn centered_label_layout(
         (px(half),px(clip))
     } else { (px(0.0),px(0.0)) };
     let padding = if pure_ideographs {
-        // All platforms reserve a full nominal em plus one physical
-        // pixel total for the optical snap. Only a genuinely larger
+        // All platforms reserve a full nominal em, 10% common fallback
+        // metric tolerance and one physical pixel for the optical snap. Only a genuinely larger
         // native outline can grow that conservative common envelope.
-        let mut half=metrics.text_size*0.5+grid.hairline()*0.5;
+        let mut half=metrics.text_size*0.55+grid.hairline()*0.5;
         let mut extra=px(0.0);
         if let Some((l,b,r,t))=fallback_safety {
             let baseline=f32::from(line.ascent-line.descent)*0.5+f32::from(dy);
