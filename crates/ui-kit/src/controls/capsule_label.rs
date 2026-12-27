@@ -46,6 +46,14 @@ pub(crate) fn centered_label_layout(
     };
     let line = window.text_system().shape_line(text.clone(), metrics.text_size, &[run], None);
     let width = metrics.label_width(line.width(), grid);
+    // The same ideographic advance is reported by all three backends,
+    // but their fallback typographic-bounds contracts differ. Normalize
+    // the nominal CJK em envelope, retaining the actual native glyphs.
+    let ideograph = |ch: char| matches!(ch as u32,
+        0x3041..=0x30fa | 0x3400..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0x20000..=0x2ffff);
+    let pure_ideographs = text.chars().all(|ch| ch.is_whitespace() || ideograph(ch))
+        && text.chars().any(ideograph);
+    let mut fallback_safety: Option<(f32,f32,f32,f32)> = None;
     let mut ink_min_x = f32::INFINITY;
     let mut ink_max_x = f32::NEG_INFINITY;
     let mut ink_min_y = f32::INFINITY;
@@ -61,16 +69,26 @@ pub(crate) fn centered_label_layout(
         let using_bundled = bundled.is_some();
         let native = bundled.or_else(|| cx.text_system().typographic_bounds(id, metrics.text_size, ch).ok());
         let Some(bounds) = native else { continue; };
-        // CosmicText currently exposes advance size and a zero origin in its
-        // typographic-bounds API, not glyph ink. For CJK fallback in that
-        // case use a conservative ideograph-em box (y-up -0.10..0.80).
-        // Latin/number metrics above use real bundled font outlines, and
-        // native outline-capable backends keep actual fallback bounds.
+        // CosmicText can expose advances with zero origin rather than ink.
+        // Keep real native fallback bounds separately for rare large
+        // overhangs; ordinary CJK optical alignment uses the common em box.
         let em_box_only = !using_bundled && bounds.origin.x == px(0.0) && bounds.origin.y == px(0.0);
-        let cjk = matches!(ch as u32, 0x3000..=0x30ff | 0x3400..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0x20000..=0x2ffff);
-        let bounds = if em_box_only && cjk {
+        let cjk = ideograph(ch);
+        if !using_bundled && cjk && !em_box_only {
+            let x=f32::from(line.x_for_index(index)+bounds.origin.x);
+            let y=f32::from(bounds.origin.y);
+            let r=x+f32::from(bounds.size.width);
+            let t=y+f32::from(bounds.size.height);
+            fallback_safety=Some(if let Some((l,b,rr,tt))=fallback_safety {
+                (l.min(x),b.min(y),rr.max(r),tt.max(t))
+            } else { (x,y,r,t) });
+        }
+        let bounds = if !using_bundled && cjk {
+            // Canonical ideographic em box with y-up center at 0.40em;
+            // actual native outlines differ, so avoid platform-driven
+            // horizontal padding changes for equivalent CJK strings.
             gpui::Bounds::new(gpui::point(metrics.text_size * 0.05, metrics.text_size * -0.10),
-                gpui::size(metrics.text_size * 0.90, metrics.text_size * 0.90))
+                gpui::size(metrics.text_size * 0.90, metrics.text_size))
         } else if em_box_only {
             // An unmeasurable non-CJK fallback retains standard alignment,
             // rather than treating its advance height as outline ink.
@@ -108,7 +126,20 @@ pub(crate) fn centered_label_layout(
         let clip = (-(start+ink_min_x)).max(start+ink_max_x-f32::from(width)).max(0.0);
         (px(half),px(clip))
     } else { (px(0.0),px(0.0)) };
-    let padding = metrics.padding_for_ink(half_ink, overhang, grid);
+    let padding = if pure_ideographs {
+        // All platforms reserve a full nominal em plus one physical
+        // pixel total for the optical snap. Only a genuinely larger
+        // native outline can grow that conservative common envelope.
+        let mut half=metrics.text_size*0.5+grid.hairline()*0.5;
+        let mut extra=px(0.0);
+        if let Some((l,b,r,t))=fallback_safety {
+            let baseline=f32::from(line.ascent-line.descent)*0.5+f32::from(dy);
+            half=half.max(px((baseline-b).abs().max((baseline-t).abs())));
+            let start=(f32::from(width)-f32::from(line.width()))*0.5+f32::from(dx);
+            extra=px((-(start+l)).max(start+r-f32::from(width)).max(0.0));
+        }
+        metrics.padding_for_ink(half,extra,grid)
+    } else { metrics.padding_for_ink(half_ink, overhang, grid) };
     let label = div().relative().min_w_0().max_w_full().w(width).h(metrics.line_height)
         .flex().items_center().justify_center()
         .child(div().relative().min_w_0().max_w_full().w_full()
