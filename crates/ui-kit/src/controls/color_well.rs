@@ -8,7 +8,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point,
     prelude::FluentBuilder, px, rgba,
 };
-use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid, RadiusScale};
 
 use crate::overlay::{Popover, PopoverAnchor};
 use crate::surface::{continuous_layer, interactive_glass_layer};
@@ -34,15 +34,17 @@ const APPLE_SWATCHES: &[(u32, &str)] = &[
 #[derive(IntoElement)]
 pub struct ColorWell {
     id: ElementId,
+    height: ControlHeight,
     color: Hsla,
     hex_label: Option<SharedString>,
     on_change: Option<ColorChangeHandler>,
 }
 
 impl ColorWell {
-    pub fn new(id: impl Into<ElementId>, color: Hsla) -> Self {
+    pub fn new(id: impl Into<ElementId>, color: Hsla, height: ControlHeight) -> Self {
         Self {
             id: id.into(),
+            height,
             color,
             hex_label: None,
             on_change: None,
@@ -68,9 +70,9 @@ impl RenderOnce for ColorWell {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let metrics = CapsuleMetrics::resolve(ControlSize::Sm,tokens.typography.scale,grid);
+        let metrics = CapsuleMetrics::resolve(self.height,grid);
         let height = metrics.height;
-        let inset = grid.snap(px(4.0));
+        let inset = grid.snap(metrics.height*0.16);
         let swatch_h = px(f32::from(height) - 2.0 * f32::from(inset));
         let radius = RadiusScale::capsule(height);
         let spec = tokens.capsule_corner(height);
@@ -112,7 +114,7 @@ impl RenderOnce for ColorWell {
             .child(
                 div()
                     .relative()
-                    .w(px(26.0))
+                    .w(metrics.height*1.04)
                     .h(swatch_h)
                     .rounded(px(f32::from(swatch_h) * 0.5))
                     .child(continuous_layer(

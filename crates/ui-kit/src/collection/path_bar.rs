@@ -8,7 +8,7 @@ use gpui::{
     RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point,
     prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, ControlHeight, PhysicalPixelGrid};
 
 use crate::surface::{continuous_layer, interactive_continuous_layer};
 
@@ -17,6 +17,7 @@ type NavigateHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct PathBar {
     id: ElementId,
+    height: ControlHeight,
     segments: Vec<SharedString>,
     on_navigate: Option<NavigateHandler>,
 }
@@ -25,9 +26,11 @@ impl PathBar {
     pub fn new(
         id: impl Into<ElementId>,
         segments: impl IntoIterator<Item = impl Into<SharedString>>,
+        height: ControlHeight,
     ) -> Self {
         Self {
             id: id.into(),
+            height,
             segments: segments.into_iter().map(Into::into).collect(),
             on_navigate: None,
         }
@@ -59,7 +62,7 @@ impl RenderOnce for PathBar {
             .flex_row()
             .items_center()
             .gap(px(4.0))
-            .text_size(tokens.typography.caption);
+            .text_size(self.height.font_size());
 
         for (idx, seg) in self.segments.into_iter().enumerate() {
             let is_leaf = idx + 1 == count;
@@ -82,8 +85,8 @@ impl RenderOnce for PathBar {
                             }
                         },
                     )
-                    .w(px(9.0))
-                    .h(px(9.0))
+                    .w(grid.snap(self.height.height()*0.36))
+                    .h(grid.snap(self.height.height()*0.36))
                     .flex_shrink_0(),
                 );
             }
@@ -97,7 +100,7 @@ impl RenderOnce for PathBar {
                 .id(seg_id)
                 .relative()
                 .px(px(5.0))
-                .py(px(2.0))
+                .py(grid.snap(self.height.height()*0.08))
                 .rounded(px(6.0))
                 .flex()
                 .flex_row()
@@ -149,8 +152,8 @@ impl RenderOnce for PathBar {
                             },
                         )
                         .relative()
-                        .w(px(11.0))
-                        .h(px(11.0))
+                        .w(grid.snap(self.height.height()*0.44))
+                        .h(grid.snap(self.height.height()*0.44))
                         .flex_shrink_0(),
                     )
                 })
@@ -162,7 +165,7 @@ impl RenderOnce for PathBar {
             row = row.child(item);
         }
 
-        let bar_h = grid.snap_even(ControlSize::Sm.scaled_height(tokens.typography.scale));
+        let bar_h = grid.snap(self.height.height());
         div()
             .relative()
             .w_full()

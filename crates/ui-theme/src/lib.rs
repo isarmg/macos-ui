@@ -8,7 +8,7 @@
 //!
 //! Also provides physical-pixel hairline alignment (`PhysicalPixelGrid`),
 //! concentric corner geometry (`RadiusScale::concentric`), compact desktop density
-//! (`ControlSize`: 22–28px), and restrained micro-motion timings (120–180ms).
+//! (explicit caller-owned ControlHeight), and restrained micro-motion timings (120–180ms).
 
 pub mod continuous_corner;
 pub mod metrics;
@@ -23,7 +23,7 @@ pub use continuous_corner::{
     ContinuousCornerSpec, CornerCurve, g4_setback_ratio,
 };
 pub use metrics::{
-    CapsuleMetrics, ControlSize, RadiusScale, SpacingScale, TextScale, TextStyle, TextStyleSpec, TypographyScale,
+    CapsuleMetrics, ControlHeight, InvalidControlHeight, RadiusScale, SpacingScale, TextScale, TextStyle, TextStyleSpec, TypographyScale,
 };
 pub use motion::{MotionCurve, MotionTokens};
 pub use palette::{accent_swatch, resolve_tokens};

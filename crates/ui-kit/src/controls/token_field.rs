@@ -7,7 +7,7 @@ use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder,
     RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid, RadiusScale};
 
 use crate::surface::continuous_layer;
 
@@ -19,25 +19,26 @@ pub struct TokenField {
     tokens: Vec<SharedString>,
     placeholder: SharedString,
     on_remove: Option<RemoveHandler>,
-    chip_size: ControlSize,
+    chip_height: ControlHeight,
 }
 
 impl TokenField {
     pub fn new(
         id: impl Into<ElementId>,
         tokens: impl IntoIterator<Item = impl Into<SharedString>>,
+        chip_height: ControlHeight,
     ) -> Self {
         Self {
             id: id.into(),
             tokens: tokens.into_iter().map(Into::into).collect(),
             placeholder: "暂无标签".into(),
             on_remove: None,
-            chip_size: ControlSize::Xs,
+            chip_height,
         }
     }
 
-    pub fn chip_size(mut self, size: ControlSize) -> Self {
-        self.chip_size = size;
+    pub fn chip_height(mut self, height: ControlHeight) -> Self {
+        self.chip_height = height;
         self
     }
 
@@ -62,7 +63,7 @@ impl RenderOnce for TokenField {
         let hairline = grid.hairline();
         let spec = theme.corner(theme.radius.control);
 
-        let metrics = CapsuleMetrics::resolve(self.chip_size, theme.typography.scale, grid);
+        let metrics = CapsuleMetrics::resolve(self.chip_height, grid);
         let chip_h = metrics.height;
         let mut row = div()
             .relative()
@@ -148,8 +149,8 @@ impl RenderOnce for TokenField {
                                         }
                                     },
                                 )
-                                .w(px(7.5))
-                                .h(px(7.5)),
+                                .w(metrics.icon_size*0.54)
+                                .h(metrics.icon_size*0.54),
                             ),
                     );
                 }

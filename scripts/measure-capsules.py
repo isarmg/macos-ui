@@ -47,12 +47,12 @@ def measure(folder: Path, strict: bool):
     if strict:
         names = {p.stem for p in pngs}
         if any(n.endswith("-macos") for n in names):
-            expected = {"capsule-audit-macos","capsule-audit-md-xl-macos","capsule-audit-md-xl-large-dark-macos","capsule-audit-short-macos","capsule-audit-md-xl-short-macos"}
+            expected = {"capsule-audit-macos","capsule-audit-custom-large-macos","capsule-audit-custom-large-large-dark-macos","capsule-audit-short-macos","capsule-audit-custom-large-short-macos"}
         elif any(n.endswith("-windows") for n in names):
-            expected = {"capsule-audit-windows","capsule-audit-md-xl-windows","capsule-audit-md-xl-large-dark-windows","capsule-audit-short-windows","capsule-audit-md-xl-short-windows"}
+            expected = {"capsule-audit-windows","capsule-audit-custom-large-windows","capsule-audit-custom-large-large-dark-windows","capsule-audit-short-windows","capsule-audit-custom-large-short-windows"}
         else:
-            expected = {"capsule-audit-light-100","capsule-audit-light-150","capsule-audit-md-xl-light-100",
-                "capsule-audit-md-xl-large-dark-150","capsule-audit-compact-dark-100","capsule-audit-md-xl-comfortable-light-100","capsule-audit-short-light-100","capsule-audit-md-xl-short-light-150"}
+            expected = {"capsule-audit-light-100","capsule-audit-light-150","capsule-audit-custom-large-light-100",
+                "capsule-audit-custom-large-large-dark-150","capsule-audit-compact-dark-100","capsule-audit-custom-large-comfortable-light-100","capsule-audit-short-light-100","capsule-audit-custom-large-short-light-150"}
         if not expected <= names:
             violations.append(f"Missing real audit pages: {sorted(expected-names)}")
     for png in pngs:
@@ -79,13 +79,12 @@ def measure(folder: Path, strict: bool):
         states = {}
         dark = "-dark-" in png.stem
         labels = ["A","中","Ág"] if "-short-" in png.stem else ["Ag9","中文","123"]
-        density = 1.16 if "-large-" in png.stem else 1.08 if "-comfortable-" in png.stem else 0.92 if "-compact-" in png.stem else 1.0
         for key,(text,x,y,w,h,scale) in boxes.items():
             # Label-only capsules are directly comparable. Icon/hint groups
             # have additional content and are separately reported.
-            group = re.search(r"audit-(Xs|Sm|Md|Xl)-(\d)-", key)
+            group = re.search(r"audit-(H\d+)-(\d)-", key)
             if key.startswith("badge-"):
-                m = re.match(r"badge-(Xs|Sm|Md|Xl)-Accent-", key)
+                m = re.match(r"badge-(H\d+)-Accent-", key)
                 if m:
                     group = (m[1], labels.index(text)) if text in labels else None
                 else: group = None
@@ -153,6 +152,8 @@ def measure(folder: Path, strict: bool):
                 states[key] = (W,H,dx,dy)
                 if strict and (dx is None or abs(dx)>2 or abs(dy)>2):
                     violations.append(f"{png.stem} {key}: state/icon ink center dx,dy={dx},{dy}")
+            if strict and key == "button-audit-icon-only" and (W!=H or nominal is None):
+                violations.append(f"{png.stem}: icon-only capsule should be square, got {W}x{H}")
             if strict and (X<0 or Y<0 or X+W>img.width or Y+H>img.height):
                 violations.append(f"{png.stem} {key}: cropped control outside PNG")
             if group:
@@ -167,8 +168,7 @@ def measure(folder: Path, strict: bool):
                 if len(dims) != 1:
                     violations.append(f"{png.stem} {group}: mismatched physical dimensions {dims}")
                 scale = rows[0][-1]
-                nominal = {"Xs":20,"Sm":25,"Md":30,"Xl":35}[group[0]]
-                logical_h = nearest_int(nominal*density/5)*5
+                logical_h = int(group[0][1:])
                 expected_height = nearest_int(logical_h*scale)
                 if any(r[2]!=expected_height for r in rows):
                     violations.append(f"{png.stem} {group}: expected height {expected_height}")

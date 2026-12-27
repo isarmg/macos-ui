@@ -12,7 +12,7 @@ use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder, RenderOnce,
     SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid, RadiusScale};
 
 use crate::overlay::{MenuItem, MenuList, Popover, PopoverAnchor};
 use crate::surface::interactive_glass_layer;
@@ -46,7 +46,7 @@ pub struct PopUpButton {
     id: ElementId,
     options: Vec<PopUpOption>,
     selected: SharedString,
-    size: ControlSize,
+    height: ControlHeight,
     min_width: Option<gpui::Pixels>,
     on_change: Option<ChangeHandler>,
 }
@@ -56,19 +56,20 @@ impl PopUpButton {
         id: impl Into<ElementId>,
         options: impl IntoIterator<Item = PopUpOption>,
         selected: impl Into<SharedString>,
+        height: ControlHeight,
     ) -> Self {
         Self {
             id: id.into(),
             options: options.into_iter().collect(),
             selected: selected.into(),
-            size: ControlSize::Sm,
+            height,
             min_width: None,
             on_change: None,
         }
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.size = size;
+    pub fn height(mut self, height: ControlHeight) -> Self {
+        self.height = height;
         self
     }
 
@@ -91,8 +92,7 @@ impl RenderOnce for PopUpButton {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let scale = tokens.typography.scale;
-        let metrics = CapsuleMetrics::resolve(self.size, scale, grid);
+        let metrics = CapsuleMetrics::resolve(self.height, grid);
         let height = metrics.height;
         let radius = RadiusScale::capsule(height);
         let spec = tokens.capsule_corner(height);
@@ -151,8 +151,8 @@ impl RenderOnce for PopUpButton {
                         }
                     },
                 )
-                .w(px(10.0))
-                .h(px(10.0)),
+                .w(metrics.icon_size * 0.71)
+                .h(metrics.icon_size * 0.71),
             );
 
         let top = tokens.glass.platter_bg;

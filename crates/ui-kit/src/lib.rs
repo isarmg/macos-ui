@@ -18,6 +18,7 @@ use std::borrow::Cow;
 use gpui::App;
 use ui_platform::PlatformContext;
 use ui_theme::ThemeState;
+pub use ui_theme::{ControlHeight, InvalidControlHeight};
 
 pub use chrome::{
     Sidebar, SidebarGroup, SidebarItem, SidebarStyle, SplitPane, TabBar, TabBarItem, Titlebar,

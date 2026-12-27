@@ -25,12 +25,14 @@ use ui_platform::{
     WindowMaterial,
 };
 use ui_theme::{
-    AccentColor, ActiveThemeExt, AppearanceMode, ContinuousCornerSpec, ControlSize, CornerCurve,
+    AccentColor, ActiveThemeExt, AppearanceMode, ContinuousCornerSpec, ControlHeight, CornerCurve,
     GlassClarity, PhysicalPixelGrid, TextScale, ThemeState,
 };
 
 mod file_table;
 use file_table::FileTable;
+
+fn chosen_height(px:u32)->ControlHeight { ControlHeight::new(px).expect("application-supplied height") }
 
 const PRIMARY_DEMO: LogicalShortcut = LogicalShortcut::primary("s");
 
@@ -47,7 +49,7 @@ pub struct GalleryApp {
     list_scroll: ScrollHandle,
     content_scroll: ScrollHandle,
     segmented_demo_value: SharedString,
-    density_demo: ControlSize,
+    density_demo: ControlHeight,
     controls_style: WindowControlsStyle,
     sidebar_style: SidebarStyle,
     switch_auto_frost: bool,
@@ -174,7 +176,7 @@ impl GalleryApp {
             list_scroll: ScrollHandle::new(),
             content_scroll: ScrollHandle::new(),
             segmented_demo_value: "mica".into(),
-            density_demo: ControlSize::Sm,
+            density_demo: chosen_height(25),
             controls_style: WindowControlsStyle::MacosTrafficLights,
             sidebar_style: SidebarStyle::EdgeToEdge,
             switch_auto_frost: true,
@@ -385,9 +387,8 @@ impl GalleryApp {
                     .track_focus(&menu_focus)
                     .anchor(PopoverAnchor::BottomLeft)
                     .trigger(
-                        Button::new("app-menu-trigger", "☰")
-                            .ghost()
-                            .size(ControlSize::Xs),
+                        Button::new("app-menu-trigger", "☰", chosen_height(20))
+                            .ghost(),
                     )
                     .content(move |_pop_state, _window, cx| {
                         let pop_entity = cx.entity().clone();
@@ -424,9 +425,8 @@ impl GalleryApp {
 
         tb = tb
             .leading_child(
-                Button::new("tb-toggle-sidebar", if self.state.preferences.sidebar_visible { "◧" } else { "▢" })
+                Button::new("tb-toggle-sidebar", if self.state.preferences.sidebar_visible { "◧" } else { "▢" }, chosen_height(20))
                     .ghost()
-                    .size(ControlSize::Xs)
                     .on_click(move |_, window, cx| {
                         entity.update(cx, |this, cx| this.toggle_sidebar(window, cx));
                     }),
@@ -440,8 +440,8 @@ impl GalleryApp {
                         SegmentItem::new("dark", "深色"),
                     ],
                     current_appearance,
+                    chosen_height(20),
                 )
-                .size(ControlSize::Xs)
                 .on_change(move |val, window, cx| {
                     let pref = match val.as_ref() {
                         "light" => AppearancePreference::Light,
@@ -457,13 +457,13 @@ impl GalleryApp {
                 Button::new(
                     "tb-sim-inactive",
                     if sim_inactive { "失焦态: 模拟中" } else { "模拟失焦态" },
+                    chosen_height(20),
                 )
                 .variant(if sim_inactive {
                     ButtonVariant::Primary
                 } else {
                     ButtonVariant::Secondary
                 })
-                .size(ControlSize::Xs)
                 .on_click(move |_, window, cx| {
                     entity_inactive.update(cx, |this, cx| {
                         this.toggle_simulated_inactive(window, cx);
@@ -600,10 +600,9 @@ impl GalleryApp {
             .style(self.sidebar_style)
             .width(px(236.0))
             .header(
-                TextField::new("sidebar-search", &self.search_input)
+                TextField::new("sidebar-search", &self.search_input, chosen_height(25))
                     .search()
                     .clear_accessibility_label("清除搜索")
-                    .size(ControlSize::Sm)
                     .accessibility_label("搜索文档"),
             )
             .child(nav_group)
@@ -622,8 +621,8 @@ impl GalleryApp {
                                         SegmentItem::new("tinted", "Tinted").disabled(reduce_transparency),
                                     ],
                                     current_clarity,
+                                    chosen_height(20),
                                 )
-                                .size(ControlSize::Xs)
                                 .on_change(move |val, _, cx| {
                                     let clarity = match val.as_ref() {
                                         "clear" => GlassClarity::Clear,
@@ -727,8 +726,8 @@ impl GalleryApp {
                                         SegmentItem::new("large", "116%"),
                                     ],
                                     current_text_scale,
+                                    chosen_height(20),
                                 )
-                                .size(ControlSize::Xs)
                                 .on_change(move |val, _, cx| {
                                     let scale = match val.as_ref() {
                                         "compact" => TextScale::Compact,
@@ -762,8 +761,8 @@ impl GalleryApp {
                                         SegmentItem::new("win11", "Win11 控制区"),
                                     ],
                                     current_chrome,
+                                    chosen_height(20),
                                 )
-                                .size(ControlSize::Xs)
                                 .on_change(move |val, _, cx| {
                                     let style = match val.as_ref() {
                                         "win11" => WindowControlsStyle::Windows11,
@@ -801,8 +800,8 @@ impl GalleryApp {
                                         SegmentItem::new("circular", "普通 G¹"),
                                     ],
                                     current_curve,
+                                    chosen_height(20),
                                 )
-                                .size(ControlSize::Xs)
                                 .on_change(move |val, _, cx| {
                                     let curve = match val.as_ref() {
                                         "hw-g4" => CornerCurve::AppleHardwareG4,
@@ -837,8 +836,8 @@ impl GalleryApp {
                                         SegmentItem::new("opaque", "实色"),
                                     ],
                                     current_backdrop,
+                                    chosen_height(20),
                                 )
-                                .size(ControlSize::Xs)
                                 .on_change(move |val, window, cx| {
                                     let pref = match val.as_ref() {
                                         "mica-alt" => BackdropPreference::MicaAlt,
@@ -1067,12 +1066,7 @@ impl GalleryApp {
         let entity_btn = cx.entity().clone();
         let entity_seg = cx.entity().clone();
         let entity_density = cx.entity().clone();
-        let density_key = match self.density_demo {
-            ControlSize::Xs => "xs",
-            ControlSize::Sm => "sm",
-            ControlSize::Md => "md",
-            ControlSize::Xl => "xl",
-        };
+        let density_key = match self.density_demo.get() {15=>"15",25=>"25",40=>"40",_=>"50"};
         let active_size = self.density_demo;
         let platform = PlatformContext::global(cx);
         let save_hint = platform.format_display_shortcut(&PRIMARY_DEMO);
@@ -1112,21 +1106,21 @@ impl GalleryApp {
                         SegmentedControl::new(
                             "density-picker",
                             [
-                                SegmentItem::new("xs", "20px"),
-                                SegmentItem::new("sm", "25px"),
-                                SegmentItem::new("md", "30px"),
-                                SegmentItem::new("xl", "35px"),
+                                SegmentItem::new("15", "15px"),
+                                SegmentItem::new("25", "25px"),
+                                SegmentItem::new("40", "40px"),
+                                SegmentItem::new("50", "50px"),
                             ],
                             density_key,
+                            chosen_height(20),
                         )
-                        .size(ControlSize::Xs)
                         .on_change(move |val, _, cx| {
                             entity_density.update(cx, |this, cx| {
                                 this.density_demo = match val.as_ref() {
-                                    "xs" => ControlSize::Xs,
-                                    "md" => ControlSize::Md,
-                                    "xl" => ControlSize::Xl,
-                                    _ => ControlSize::Sm,
+                                    "15" => chosen_height(15),
+                                    "40" => chosen_height(40),
+                                    "50" => chosen_height(50),
+                                    _ => chosen_height(25),
                                 };
                                 cx.notify();
                             });
@@ -1148,43 +1142,36 @@ impl GalleryApp {
                     .items_center()
                     .gap(px(10.0))
                     .child(
-                        Button::new("btn-primary-demo", "主要操作")
+                        Button::new("btn-primary-demo", "主要操作", active_size)
                             .primary()
-                            .size(active_size)
                             .shortcut_hint(save_hint)
                             .on_click(move |_, _, cx| {
                                 entity_btn.update(cx, |this, cx| this.activate_primary(cx));
                             }),
                     )
                     .child(
-                        Button::new("btn-secondary-demo", "次级操作")
+                        Button::new("btn-secondary-demo", "次级操作", active_size)
+                            .secondary(),
+                    )
+                    .child(
+                        Button::new("btn-tinted-demo", "强调", active_size)
+                            .tinted(),
+                    )
+                    .child(
+                        Button::new("btn-ghost-demo", "轻按钮", active_size)
+                            .ghost(),
+                    )
+                    .child(
+                        Button::new("btn-destructive-demo", "删除…", active_size)
+                            .destructive_quiet(),
+                    )
+                    .child(
+                        Button::new("btn-confirm-danger-demo", "确认删除", active_size)
+                            .destructive(),
+                    )
+                    .child(
+                        Button::new("btn-disabled-demo", "禁用", active_size)
                             .secondary()
-                            .size(active_size),
-                    )
-                    .child(
-                        Button::new("btn-tinted-demo", "强调")
-                            .tinted()
-                            .size(active_size),
-                    )
-                    .child(
-                        Button::new("btn-ghost-demo", "轻按钮")
-                            .ghost()
-                            .size(active_size),
-                    )
-                    .child(
-                        Button::new("btn-destructive-demo", "删除…")
-                            .destructive_quiet()
-                            .size(active_size),
-                    )
-                    .child(
-                        Button::new("btn-confirm-danger-demo", "确认删除")
-                            .destructive()
-                            .size(active_size),
-                    )
-                    .child(
-                        Button::new("btn-disabled-demo", "禁用")
-                            .secondary()
-                            .size(active_size)
                             .disabled(true),
                     ),
             )
@@ -1265,7 +1252,7 @@ impl GalleryApp {
                             .items_center()
                             .gap(px(10.0))
                             .child(
-                                Stepper::new("demo-stepper", format!("{} pt", step_val))
+                                Stepper::new("demo-stepper", format!("{} pt", step_val), chosen_height(25))
                                     .on_increment(move |_, cx| {
                                         e_st_inc.update(cx, |this, cx| {
                                             this.stepper_radius = (this.stepper_radius + 1).min(48);
@@ -1282,7 +1269,7 @@ impl GalleryApp {
                             .child(div().w(px(88.0)).child(ProgressBar::new(step_val as f32 / 48.0)))
                             .child(TagDot::new(FinderTagColor::Orange))
                             .child(TagDot::new(FinderTagColor::Blue))
-                            .child(Badge::new("macOS 27")),
+                            .child(Badge::new("macOS 27", chosen_height(20))),
                     )
             })
             .child(Separator::horizontal())
@@ -1385,6 +1372,7 @@ impl GalleryApp {
                                                 PopUpOption::new("200%", "200% · Retina"),
                                             ],
                                             self.popup_scale.clone(),
+                                            chosen_height(25),
                                         )
                                         .on_change(move |val, _, cx| {
                                             e_pop.update(cx, |this, cx| {
@@ -1395,7 +1383,7 @@ impl GalleryApp {
                                         }),
                                     )
                                     .child(
-                                        ColorWell::new("demo-color-well", self.well_color)
+                                        ColorWell::new("demo-color-well", self.well_color, chosen_height(25))
                                             .hex_label(self.well_hex.clone())
                                             .on_change(move |col, hex, _, cx| {
                                                 e_cw.update(cx, |this, cx| {
@@ -1445,14 +1433,14 @@ impl GalleryApp {
                             .flex_wrap()
                             .items_center()
                             .gap(px(6.0))
-                            .child(Badge::new("Neutral"))
-                            .child(Badge::new("Accent").accent())
-                            .child(Badge::new("Verified").success())
-                            .child(Badge::new("125% DPI").warning())
-                            .child(Badge::new("Destructive").destructive()),
+                            .child(Badge::new("Neutral", chosen_height(20)))
+                            .child(Badge::new("Accent", chosen_height(20)).accent())
+                            .child(Badge::new("Verified", chosen_height(20)).success())
+                            .child(Badge::new("125% DPI", chosen_height(20)).warning())
+                            .child(Badge::new("Destructive", chosen_height(20)).destructive()),
                     )
                     .child(
-                        Disclosure::new("demo-disclosure", "macOS 27 高级储存与刻度详情 (Disclosure)", self.disclosure_open)
+                        Disclosure::new("demo-disclosure", "macOS 27 高级储存与刻度详情 (Disclosure)", self.disclosure_open, chosen_height(25))
                             .on_toggle(move |open, _, _, cx| {
                                 e_disc.update(cx, |this, cx| {
                                     this.disclosure_open = open;
@@ -1491,9 +1479,9 @@ impl GalleryApp {
                     .gap(px(12.0))
                     .child(
                         glass_platter(&tokens, grid, px(28.0))
-                            .child(Button::new("platter-back", "‹").ghost().size(ControlSize::Xs))
-                            .child(Button::new("platter-fwd", "›").ghost().size(ControlSize::Xs))
-                            .child(Button::new("platter-share", "分享").ghost().size(ControlSize::Xs)),
+                            .child(Button::new("platter-back", "‹", chosen_height(20)).ghost())
+                            .child(Button::new("platter-fwd", "›", chosen_height(20)).ghost())
+                            .child(Button::new("platter-share", "分享", chosen_height(20)).ghost()),
                     )
                     .child(
                         SegmentedControl::new(
@@ -1505,8 +1493,8 @@ impl GalleryApp {
                                 SegmentItem::new("solid", "Solid"),
                             ],
                             self.segmented_demo_value.clone(),
+                            active_size,
                         )
-                        .size(active_size)
                         .on_change(move |val, _, cx| {
                             let val = val.clone();
                             entity_seg.update(cx, |this, cx| {
@@ -1549,8 +1537,7 @@ impl GalleryApp {
                             .child("点击下方输入框并切换微软拼音 / 搜狗输入法，检查 100%/125%/150% DPI 下候选框是否紧贴光标："),
                     )
                     .child(
-                        TextField::new("ime-test-field", &self.ime_input)
-                            .size(ControlSize::Md)
+                        TextField::new("ime-test-field", &self.ime_input, chosen_height(30))
                             .clearable(true)
                             .clear_accessibility_label("清除文本")
                             .accessibility_label("中文 IME 测试输入框"),
@@ -1564,10 +1551,9 @@ impl GalleryApp {
                             .gap(px(10.0))
                             .child(
                                 div().flex_1().child(
-                                    TextField::new("demo-search-field", &self.search_input)
+                                    TextField::new("demo-search-field", &self.search_input, chosen_height(25))
                                         .search()
                                         .clear_accessibility_label("清除搜索")
-                                        .size(ControlSize::Sm)
                                         .accessibility_label("搜索框"),
                                 ),
                             )
@@ -1581,6 +1567,7 @@ impl GalleryApp {
                                             "SF Pro Display / PingFang SC".into(),
                                             "SF Mono / PingFang SC".into(),
                                         ],
+                                        chosen_height(25),
                                     )
                                     .on_select(move |val, _, cx| {
                                         e_cb.update(cx, |this, cx| {
@@ -1594,7 +1581,7 @@ impl GalleryApp {
                     })
                     .child({
                         let e_tok = cx.entity().clone();
-                        TokenField::new("demo-token-field", self.token_chips.clone())
+                        TokenField::new("demo-token-field", self.token_chips.clone(), chosen_height(20))
                             .placeholder("点击标签右侧 × 可移除芯片")
                             .on_remove(move |idx, _, cx| {
                                 e_tok.update(cx, |this, cx| {
@@ -1667,7 +1654,7 @@ impl GalleryApp {
                     .flex_col()
                     .gap(px(10.0))
                     .child(
-                        TabBar::new("demo-doc-tabs", self.doc_tabs.clone(), self.active_doc_tab.clone())
+                        TabBar::new("demo-doc-tabs", self.doc_tabs.clone(), self.active_doc_tab.clone(), chosen_height(25))
                             .on_select(move |id, _, cx| {
                                 let id = id.clone();
                                 e_tab_sel.update(cx, |this, cx| {
@@ -1792,6 +1779,7 @@ impl GalleryApp {
                         PathBar::new(
                             "demo-path-bar",
                             ["Macintosh HD", "sarmg", "macos-ui", "crates", leaf_name],
+                            chosen_height(25),
                         )
                         .on_navigate(move |idx, _, cx| {
                             e_pb.update(cx, |this, cx| {
@@ -1879,9 +1867,8 @@ impl GalleryApp {
                         Popover::new("demo-popover")
                             .anchor(PopoverAnchor::BottomLeft)
                             .trigger(
-                                Button::new("demo-popover-btn", "打开 L2 Popover ▾")
-                                    .secondary()
-                                    .size(ControlSize::Sm),
+                                Button::new("demo-popover-btn", "打开 L2 Popover ▾", chosen_height(25))
+                                    .secondary(),
                             )
                             .content(move |pop_state, _window, cx| {
                                 let pop_entity = cx.entity().clone();
@@ -1909,9 +1896,8 @@ impl GalleryApp {
                                             .flex()
                                             .justify_end()
                                             .child(
-                                                Button::new("pop-close-btn", "知道了")
+                                                Button::new("pop-close-btn", "知道了", chosen_height(20))
                                                     .primary()
-                                                    .size(ControlSize::Xs)
                                                     .on_click(move |_, window, cx| {
                                                         pop_entity.update(cx, |s, cx| {
                                                             s.dismiss(window, cx);
@@ -1932,9 +1918,8 @@ impl GalleryApp {
                             .track_focus(&self.demo_menu_focus)
                             .anchor(PopoverAnchor::BottomLeft)
                             .trigger(
-                                Button::new("demo-nsmenu-btn", "打开 macOS 27 菜单 ▾")
-                                    .tinted()
-                                    .size(ControlSize::Sm),
+                                Button::new("demo-nsmenu-btn", "打开 macOS 27 菜单 ▾", chosen_height(25))
+                                    .tinted(),
                             )
                             .content({
                                 let e_menu = cx.entity().clone();
@@ -1990,9 +1975,8 @@ impl GalleryApp {
                             }),
                     )
                     .child(
-                        Button::new("demo-open-modal", "打开 Modal 模态框…")
+                        Button::new("demo-open-modal", "打开 Modal 模态框…", chosen_height(25))
                             .primary()
-                            .size(ControlSize::Sm)
                             .on_click(move |_, window, cx| {
                                 modal_handle.open(window, cx);
                             }),
@@ -2171,8 +2155,7 @@ impl GalleryApp {
                     .flex_col()
                     .gap(px(8.0))
                     .child(
-                        TextField::new("modal-doc-title", &self.modal_input)
-                            .size(ControlSize::Md)
+                        TextField::new("modal-doc-title", &self.modal_input, chosen_height(30))
                             .clearable(true)
                             .clear_accessibility_label("清除文本")
                             .accessibility_label("条目名称"),
@@ -2184,17 +2167,15 @@ impl GalleryApp {
                     .flex_row()
                     .gap(px(8.0))
                     .child(
-                        Button::new("modal-cancel", "取消")
+                        Button::new("modal-cancel", "取消", chosen_height(30))
                             .secondary()
-                            .size(ControlSize::Md)
                             .on_click(move |_, window, cx| {
                                 cancel_handle.close(window, cx);
                             }),
                     )
                     .child(
-                        Button::new("modal-confirm", "创建条目")
+                        Button::new("modal-confirm", "创建条目", chosen_height(30))
                             .primary()
-                            .size(ControlSize::Md)
                             .on_click(move |_, window, cx| {
                                 entity.update(cx, |this, cx| this.create_document(window, cx));
                                 confirm_handle.close(window, cx);

@@ -72,11 +72,11 @@ function Capture-App([string]$Binary, [string]$Theme, [string]$Label, [string[]]
 try {
     Capture-App "gallery" "light" "gallery-windows-light"
     Capture-App "demo" "dark" "focus-desk-windows-dark"
-    Capture-App "gallery" "light" "capsule-audit-windows" @("--capsule-audit")
-    Capture-App "gallery" "light" "capsule-audit-md-xl-windows" @("--capsule-audit", "--audit-large-sizes")
-    Capture-App "gallery" "dark" "capsule-audit-md-xl-large-dark-windows" @("--capsule-audit", "--audit-large-sizes", "--audit-text=large")
-    Capture-App "gallery" "light" "capsule-audit-short-windows" @("--capsule-audit", "--audit-short")
-    Capture-App "gallery" "light" "capsule-audit-md-xl-short-windows" @("--capsule-audit", "--audit-short", "--audit-large-sizes")
+    Capture-App "gallery" "light" "capsule-audit-windows" @("--capsule-audit", "--audit-heights=15,40")
+    Capture-App "gallery" "light" "capsule-audit-custom-large-windows" @("--capsule-audit", "--audit-heights=45,50")
+    Capture-App "gallery" "dark" "capsule-audit-custom-large-large-dark-windows" @("--capsule-audit", "--audit-heights=45,50", "--audit-text=large")
+    Capture-App "gallery" "light" "capsule-audit-short-windows" @("--capsule-audit", "--audit-heights=15,40", "--audit-short")
+    Capture-App "gallery" "light" "capsule-audit-custom-large-short-windows" @("--capsule-audit", "--audit-short", "--audit-heights=45,50")
 } catch {
     Write-Output $_.Exception.Message
     exit 1

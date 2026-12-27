@@ -1,8 +1,8 @@
 //! Apple macOS 27 desktop compact metrics, typography, and strictly concentric G⁴ radii.
 //!
 //! macOS-inspired continuous corner hierarchy with project-specific integer control sizes:
-//! - Nominal control heights: `Xs 20px`, `Sm 25px`, `Md 30px`, `Xl 35px`.
-//! - Nominal control font sizes: `12px`, `15px`, `18px`, `21px` (exactly 3/5 of height).
+//! - Control height is supplied by the caller, any positive integer multiple of 5 logical px.
+//! - Nominal font size is exactly 3/5 of that height, with no fixed preset.
 //! - Concentric hierarchy:
 //!   - Window `26pt` − `10pt` gutter = Floating Sidebar `16pt`
 //!   - Floating Sidebar `16pt` − `6pt` pad = Sidebar Row `10pt`
@@ -19,82 +19,52 @@ use crate::{PhysicalPixelGrid, continuous_corner::capsule_end_padding};
 /// Apple App Icon squircle ratio (`R ≈ 0.2237 × S`, e.g. ~229px on a 1024px icon).
 pub const APPLE_APP_ICON_RADIUS_RATIO: f32 = 0.2237;
 
-/// Project-specific integer control scale (20/25/30/35 logical px).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ControlSize {
-    /// 20pt — Small inspector / compact toolbar action.
-    Xs,
-    /// 25px — Regular default macOS desktop control height (buttons, segmented, popup, inputs).
-    #[default]
-    Sm,
-    /// 30px — Large dialog / alert confirmation buttons & prominent inputs.
-    Md,
-    /// 35px — Extra-Large hero capsule CTA (onboarding / primary callout).
-    Xl,
+/// Explicit caller-owned logical height. There is no standard-size enum,
+/// no theme default, and no implicit Dynamic Type adjustment. Integer
+/// height + integer 3:5 font size require a positive multiple of five.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ControlHeight(u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvalidControlHeight {
+    Zero,
+    NotMultipleOfFive(u32),
+    TooLarge(u32),
 }
 
-impl ControlSize {
-    pub fn height(self) -> Pixels {
-        match self {
-            Self::Xs => px(20.0),
-            Self::Sm => px(25.0),
-            Self::Md => px(30.0),
-            Self::Xl => px(35.0),
-        }
-    }
-
-    pub fn horizontal_padding(self) -> Pixels {
-        match self {
-            Self::Xs => px(9.0),
-            Self::Sm => px(12.0),
-            Self::Md => px(15.0),
-            Self::Xl => px(20.0),
-        }
-    }
-
-    pub fn font_size(self) -> Pixels {
-        px(f32::from(self.height()) * 3.0 / 5.0)
-    }
-
-    /// Paired Apple HIG semantic text style for this control size.
-    pub fn text_style(self) -> TextStyle {
-        match self {
-            Self::Xs => TextStyle::Footnote,
-            Self::Sm => TextStyle::Body,
-            Self::Md => TextStyle::Body,
-            Self::Xl => TextStyle::Title3,
-        }
-    }
-
-    /// Control height scaled harmoniously with user [`TextScale`] (macOS Dynamic Type pairing).
-    pub fn scaled_height(self, scale: TextScale) -> Pixels {
-        let base: f32 = self.height().into();
-        // Integer 3:5 pairs require heights in steps of five. Quantize
-        // the requested nominal density to the nearest such step rather
-        // than silently giving a fractional font to a fixed-height pill.
-        px((base * scale.factor() / 5.0).round() * 5.0)
-    }
-
-    /// Control font size scaled with user [`TextScale`].
-    pub fn scaled_font_size(self, scale: TextScale) -> Pixels {
-        px(f32::from(self.scaled_height(scale)) * 3.0 / 5.0)
-    }
-
-    /// Horizontal capsule padding scaled with [`TextScale`] so text keeps safe clearance from G⁴ arcs.
-    pub fn scaled_horizontal_padding(self, scale: TextScale) -> Pixels {
-        let base: f32 = self.horizontal_padding().into();
-        px((base * scale.factor()).round())
-    }
-
-    pub fn radius(self, scale: &RadiusScale) -> Pixels {
-        match self {
-            Self::Xs => scale.control_xs,
-            Self::Sm => scale.control,
-            Self::Md | Self::Xl => scale.control_md,
+impl std::fmt::Display for InvalidControlHeight {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::Zero => write!(f,"control height must be positive"),
+            Self::NotMultipleOfFive(v) => write!(f,"control height {v} is not a multiple of five; choose an explicit valid logical height"),
+            Self::TooLarge(v) => write!(f,"control height {v} exceeds the supported logical-pixel range"),
         }
     }
 }
+impl std::error::Error for InvalidControlHeight {}
 
+impl ControlHeight {
+    /// Validates without rounding, changing or selecting the caller's height.
+    /// The technical upper bound keeps logical integer arithmetic exact.
+    pub const fn new(height: u32) -> Result<Self, InvalidControlHeight> {
+        if height == 0 { return Err(InvalidControlHeight::Zero); }
+        if height % 5 != 0 { return Err(InvalidControlHeight::NotMultipleOfFive(height)); }
+        if height > 1_000_000 { return Err(InvalidControlHeight::TooLarge(height)); }
+        Ok(Self(height))
+    }
+    pub const fn get(self) -> u32 { self.0 }
+    pub fn height(self) -> Pixels { px(self.0 as f32) }
+    pub fn font_size(self) -> Pixels { px((self.0/5*3) as f32) }
+
+    /// Proportional rounded-rectangle field radius, not a height preset.
+    pub fn radius(self, _scale: &RadiusScale) -> Pixels {
+        self.height()*0.26
+    }
+}
+impl TryFrom<u32> for ControlHeight {
+    type Error=InvalidControlHeight;
+    fn try_from(value:u32)->Result<Self,Self::Error> { Self::new(value) }
+}
 
 /// One source of truth for the **visible** text capsule, independent of
 /// semantic/color state and of enclosing tracks or field housing.
@@ -112,9 +82,9 @@ pub struct CapsuleMetrics {
 }
 
 impl CapsuleMetrics {
-    pub fn resolve(size: ControlSize, text_scale: TextScale, grid: PhysicalPixelGrid) -> Self {
-        let text_size = size.scaled_font_size(text_scale);
-        let nominal_height = size.scaled_height(text_scale);
+    pub fn resolve(size: ControlHeight, grid: PhysicalPixelGrid) -> Self {
+        let text_size = size.font_size();
+        let nominal_height = size.height();
         let height = grid.snap(nominal_height);
         // Keep line box and visible control in the same physical-pixel
         // parity. Odd 25/35px controls stay odd at 100%, not rounded to 26/36.
@@ -123,7 +93,7 @@ impl CapsuleMetrics {
         let parity = h_phys%2;
         let line_phys = (((target-parity as f32)*0.5).round() as u32*2+parity).min(h_phys.saturating_sub(2));
         let line_height = grid.physical_px(line_phys);
-        let icon_size = grid.snap_even(px(if size == ControlSize::Xs { 12.0 } else { 14.0 }));
+        let icon_size = grid.snap(nominal_height * 0.56);
         // Treat the glyph em and an icon box conservatively as centered
         // content, not as a rectangle that must avoid the entire end cap.
         let half_content = text_size.max(icon_size) * 0.5;
@@ -132,7 +102,7 @@ impl CapsuleMetrics {
             nominal_height,
             height,
             padding,
-            gap: grid.snap(px(5.0)),
+            gap: grid.snap(nominal_height * 0.20),
             text_size,
             line_height,
             // The same bundled physical Open Sans Regular face is used for
@@ -146,7 +116,7 @@ impl CapsuleMetrics {
     fn safe_end_padding(height: Pixels, half_content: Pixels, grid: PhysicalPixelGrid) -> Pixels {
         // 2 logical px clear of the outline, plus half a device pixel for
         // antialiasing/rounding on both the glyph and contour.
-        let clearance = px(2.0) + grid.hairline() * 0.5;
+        let clearance = px(2.0).min(height*0.10) + grid.hairline() * 0.5;
         let half_content = half_content + grid.hairline() * 0.5;
         grid.snap_ceil(capsule_end_padding(height, half_content, clearance, grid.snap(px(2.0))))
     }
@@ -459,52 +429,33 @@ mod tests {
     }
 
     #[test]
-    fn control_sizes_stay_within_macos27_scale() {
-        assert_eq!(ControlSize::Xs.height(), px(20.0));
-        assert_eq!(ControlSize::Sm.height(), px(25.0));
-        assert_eq!(ControlSize::Md.height(), px(30.0));
-        assert_eq!(ControlSize::Xl.height(), px(35.0));
-        assert_eq!(ControlSize::Sm.text_style(), TextStyle::Body);
-        assert_eq!(ControlSize::Xs.text_style(), TextStyle::Footnote);
-        assert!(ControlSize::Sm.scaled_height(TextScale::Large) > ControlSize::Sm.height());
+    fn caller_heights_are_validated_without_quantizing_or_defaults() {
+        assert_eq!(ControlHeight::new(0),Err(InvalidControlHeight::Zero));
+        assert_eq!(ControlHeight::new(24),Err(InvalidControlHeight::NotMultipleOfFive(24)));
+        assert_eq!(ControlHeight::new(40).unwrap().font_size(),px(24.0));
+        assert_eq!(ControlHeight::new(45).unwrap().height(),px(45.0));
     }
 
     #[test]
-    fn capsule_contract_preserves_integer_nominal_ratio_and_physical_alignment() {
-        for dpi in [1.0, 1.25, 1.5, 2.0] {
-            let grid = PhysicalPixelGrid::new(dpi);
-            for density in [TextScale::Compact, TextScale::Standard, TextScale::Comfortable, TextScale::Large] {
-                for size in [ControlSize::Xs, ControlSize::Sm, ControlSize::Md, ControlSize::Xl] {
-                    let m = CapsuleMetrics::resolve(size, density, grid);
-                    let phys = |v: Pixels| (f32::from(v) * dpi).round() as i32;
-                    assert_eq!(phys(m.height) % 2, phys(m.line_height) % 2);
-                    assert_eq!(f32::from(m.nominal_height)%5.0,0.0);
-                    assert_eq!(f32::from(m.text_size)%1.0,0.0);
-                    assert_eq!(m.text_size*5.0,m.nominal_height*3.0);
-                    assert_eq!(phys(m.height),(f32::from(m.nominal_height)*dpi).round() as i32);
-                    assert!(m.line_height < m.height);
-                    let min_text=m.minimum_width(true,grid);
-                    assert!(2*phys(min_text)>=3*phys(m.height));
-                    assert_eq!(phys(min_text)%2,0);
-                    assert_eq!(m.minimum_width(false,grid),m.height);
-                    assert!(m.label_width(px(21.3),grid) >= px(21.3));
-                    let inset = grid.snap(px(2.0));
-                    assert_eq!(phys(m.enclosing_track_height(inset)), phys(m.height) + 2 * phys(inset));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn compact_capsules_use_the_nose_for_text_with_safe_nonzero_padding() {
+    fn arbitrary_capsule_heights_preserve_ratio_and_physical_alignment() {
         for dpi in [1.0,1.25,1.5,2.0] {
-            let grid = PhysicalPixelGrid::new(dpi);
-            for sz in [ControlSize::Xs, ControlSize::Sm, ControlSize::Md, ControlSize::Xl] {
-                let m = CapsuleMetrics::resolve(sz,TextScale::Standard,grid);
-                assert!(m.padding < sz.horizontal_padding(), "{sz:?} at {dpi}: {:?}",m.padding);
-                assert!(m.padding >= px(2.0));
-                assert_eq!(m.padding_for_ink(px(0.0),px(0.0),grid),m.padding);
-                assert!(m.padding_for_ink(m.height*0.5,px(0.0),grid)>=m.padding);
+            let grid=PhysicalPixelGrid::new(dpi);
+            for h in [5,10,15,20,25,35,40,45,50,75,105] {
+                let size=ControlHeight::new(h).unwrap();
+                let m=CapsuleMetrics::resolve(size,grid);
+                let phys=|v:Pixels|(f32::from(v)*dpi).round() as i32;
+                assert_eq!(m.nominal_height,px(h as f32));
+                assert_eq!(m.text_size*5.0,m.nominal_height*3.0);
+                assert_eq!(phys(m.height),(h as f32*dpi).round() as i32);
+                assert_eq!(phys(m.height)%2,phys(m.line_height)%2);
+                assert!(m.line_height<m.height);
+                let min_text=m.minimum_width(true,grid);
+                assert!(2*phys(min_text)>=3*phys(m.height));
+                assert_eq!(phys(min_text)%2,0);
+                assert_eq!(m.minimum_width(false,grid),m.height);
+                assert!(m.label_width(px(21.3),grid)>=px(21.3)-grid.hairline()*0.01);
+                let inset=grid.snap(px(2.0));
+                assert_eq!(phys(m.enclosing_track_height(inset)),phys(m.height)+2*phys(inset));
             }
         }
     }

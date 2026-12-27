@@ -12,7 +12,7 @@ use gpui::{
 };
 use ui_kit::{Button, ListItem, Sidebar, SidebarGroup, SidebarItem, Titlebar, WindowShell};
 use ui_platform::{PlatformContext, WindowMaterial};
-use ui_theme::{ActiveThemeExt, ControlSize, ThemeState};
+use ui_theme::{ActiveThemeExt, ControlHeight, ThemeState};
 
 struct DesktopApp {
     state: AppState,
@@ -79,9 +79,8 @@ impl Render for DesktopApp {
                 Titlebar::new()
                     .title("Desktop App Skeleton")
                     .trailing_child(
-                        Button::new("desktop-add", "+ 新建")
+                        Button::new("desktop-add", "+ 新建", chosen_height(20))
                             .primary()
-                            .size(ControlSize::Xs)
                             .on_click(move |_, _, cx| {
                                 entity.update(cx, |this, cx| {
                                     this.state.dispatch(AppCommand::CreateDocument {
@@ -126,6 +125,8 @@ impl Render for DesktopApp {
             )
     }
 }
+
+fn chosen_height(px:u32)->ControlHeight { ControlHeight::new(px).expect("application-supplied height") }
 
 fn main() {
     gpui_kit::application().run(|cx| {

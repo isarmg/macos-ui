@@ -69,8 +69,8 @@ impl Render for Fields {
             .size_full()
             .flex()
             .flex_col()
-            .child(TextField::new("text", &self.text).clearable(true).disabled(self.disabled))
-            .child(ComboBox::new("combo", &self.combo, vec!["one".into()]).disabled(self.disabled))
+            .child(TextField::new("text", &self.text, chosen_height(25)).clearable(true).disabled(self.disabled))
+            .child(ComboBox::new("combo", &self.combo, vec!["one".into()], chosen_height(25)).disabled(self.disabled))
     }
 }
 
@@ -87,7 +87,7 @@ impl Render for MenuHarness {
             Popover::new("keyboard-menu-pop")
                 .menu_style()
                 .track_focus(&focus)
-                .trigger(Button::new("keyboard-menu-trigger", "Menu")
+                .trigger(Button::new("keyboard-menu-trigger", "Menu", chosen_height(25))
                     .track_focus(&self.trigger_focus))
                 .content(move |_, _, cx| {
                     let popup = cx.entity().clone();

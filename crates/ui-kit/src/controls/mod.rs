@@ -1,4 +1,4 @@
-//! Core macOS 27 desktop controls (`20 / 25 / 30 / 35 logical px` AppKit scale, strictly concentric G⁴ corners).
+//! Core macOS 27 desktop controls (caller-owned heights, strictly concentric G⁴ corners).
 
 pub mod badge;
 pub mod button;

@@ -4,7 +4,7 @@ use gpui::{
     App, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
     div, prelude::FluentBuilder, px, rgba,
 };
-use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid, RadiusScale};
 
 use crate::surface::continuous_layer;
 
@@ -88,16 +88,16 @@ pub struct Badge {
     label: SharedString,
     variant: BadgeVariant,
     capsule: bool,
-    size: ControlSize,
+    height: ControlHeight,
 }
 
 impl Badge {
-    pub fn new(label: impl Into<SharedString>) -> Self {
+    pub fn new(label: impl Into<SharedString>, height: ControlHeight) -> Self {
         Self {
             label: label.into(),
             variant: BadgeVariant::Neutral,
             capsule: true,
-            size: ControlSize::Xs,
+            height,
         }
     }
 
@@ -127,8 +127,8 @@ impl Badge {
     }
 
     /// Explicitly choose the same visible capsule specification as buttons.
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.size = size;
+    pub fn height(mut self, height: ControlHeight) -> Self {
+        self.height = height;
         self
     }
 
@@ -143,7 +143,7 @@ impl RenderOnce for Badge {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let metrics = CapsuleMetrics::resolve(self.size, tokens.typography.scale, grid);
+        let metrics = CapsuleMetrics::resolve(self.height, grid);
         let is_dark = tokens.mode.is_dark();
         let radius = if self.capsule {
             RadiusScale::capsule(metrics.height)
@@ -190,7 +190,7 @@ impl RenderOnce for Badge {
             tokens.corner(tokens.radius.badge)
         };
 
-        let audit = super::capsule_audit_box(format!("badge-{:?}-{:?}-{}", self.size, self.variant, self.label), self.label.clone(), badge_spec, metrics);
+        let audit = super::capsule_audit_box(format!("badge-H{}-{:?}-{}", self.height.get(), self.variant, self.label), self.label.clone(), badge_spec, metrics);
         let (label, h_pad) = super::capsule_label::centered_label_layout(self.label.clone(), metrics, fg, window, cx);
         div()
             .relative()

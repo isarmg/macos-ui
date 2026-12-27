@@ -7,7 +7,7 @@ use gpui::{
     RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
 use gpui_base::{Input, InputBase, input::InputState};
-use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid, RadiusScale};
 
 use crate::focus::focus_ring_shadow;
 use crate::surface::continuous_layer;
@@ -16,7 +16,7 @@ use crate::surface::continuous_layer;
 pub struct TextField {
     id: ElementId,
     state: Entity<InputState>,
-    size: ControlSize,
+    height: ControlHeight,
     leading_icon: Option<SharedString>,
     search_icon: bool,
     capsule: bool,
@@ -27,11 +27,11 @@ pub struct TextField {
 }
 
 impl TextField {
-    pub fn new(id: impl Into<ElementId>, state: &Entity<InputState>) -> Self {
+    pub fn new(id: impl Into<ElementId>, state: &Entity<InputState>, height: ControlHeight) -> Self {
         Self {
             id: id.into(),
             state: state.clone(),
-            size: ControlSize::Sm,
+            height,
             leading_icon: None,
             search_icon: false,
             capsule: false,
@@ -50,8 +50,8 @@ impl TextField {
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.size = size;
+    pub fn height(mut self, height: ControlHeight) -> Self {
+        self.height = height;
         self
     }
 
@@ -93,13 +93,12 @@ impl RenderOnce for TextField {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let scale = tokens.typography.scale;
-        let metrics = CapsuleMetrics::resolve(self.size, scale, grid);
+        let metrics = CapsuleMetrics::resolve(self.height, grid);
         let height = metrics.height;
         let (radius, corner_spec) = if self.capsule {
             (RadiusScale::capsule(height), tokens.capsule_corner(height))
         } else {
-            let r = self.size.radius(&tokens.radius);
+            let r = self.height.radius(&tokens.radius);
             (r, tokens.corner(r))
         };
         let horizontal_pad = if self.capsule { metrics.padding } else { grid.snap(px(8.0)) };
@@ -108,7 +107,7 @@ impl RenderOnce for TextField {
         let has_value = !self.state.read(cx).value().is_empty();
         let clear_state = self.state.clone();
         let clear_focus = self.state.read(cx).focus_handle(cx);
-        let clear_slot = grid.snap_even(px(18.0 * scale.factor()));
+        let clear_slot = grid.snap(metrics.height*0.75);
 
         let focus_shadows = if is_focused {
             focus_ring_shadow(&tokens)
@@ -199,8 +198,8 @@ impl RenderOnce for TextField {
                         },
                     )
                     .relative()
-                    .w(px(13.0))
-                    .h(px(13.0))
+                    .w(metrics.icon_size)
+                    .h(metrics.icon_size)
                     .flex_shrink_0(),
                 )
             })
@@ -268,8 +267,8 @@ impl RenderOnce for TextField {
                                     }
                                 },
                             )
-                            .w(px(8.0))
-                            .h(px(8.0)),
+                            .w(metrics.icon_size*0.6)
+                            .h(metrics.icon_size*0.6),
                         ),
                     )),
                 )

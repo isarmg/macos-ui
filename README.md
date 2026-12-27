@@ -82,13 +82,13 @@ cargo run -p demo -- --compare-window --layout-stress --appearance=light
 
 ### 8. 胶囊尺寸与字体视觉契约
 
-`CapsuleMetrics` 定义同规格可见胶囊（Xs/Sm/Md/Xl），颜色、禁用、选中状态不更改字体、字号、字重、行箱、内边距。按钮/分段可见滑块/Badge/Token chip 的同规格同标签共享一个字形 advance 的偶数物理像素包络；分段外轨额外增加两个独立2px内缩，不能把外轨与内胶囊混为一谈。带图标、快捷键、可移除芯片和指定最小/满宽的控件属于组合内容，宽度应为其内容组加对称留白。标签按实际字体回退和字形边界做有界的物理网格光学修正：Open Sans 使用内嵌字体真实轮廓；中日韩原生回退字形的 advance 跨平台保持相同，但后端轮廓报告不完全相同，统一采用保守 ideographic em 字面框度量布局与视觉中心，仍渲染实际原生字形。其他回退字体优先使用平台可用真实轮廓。保留原生 GPUI 文本与无障碍标签。
+`CapsuleMetrics` 定义调用者给定高度的可见胶囊，颜色、禁用、选中状态不更改字体、字号、字重、行箱、内边距。按钮/分段可见滑块/Badge/Token chip 的同规格同标签共享一个字形 advance 的偶数物理像素包络；分段外轨额外增加两个独立2px内缩，不能把外轨与内胶囊混为一谈。带图标、快捷键、可移除芯片和指定最小/满宽的控件属于组合内容，宽度应为其内容组加对称留白。标签按实际字体回退和字形边界做有界的物理网格光学修正：Open Sans 使用内嵌字体真实轮廓；中日韩原生回退字形的 advance 跨平台保持相同，但后端轮廓报告不完全相同，统一采用保守 ideographic em 字面框度量布局与视觉中心，仍渲染实际原生字形。其他回退字体优先使用平台可用真实轮廓。保留原生 GPUI 文本与无障碍标签。
 
 ```bash
 cargo run -p gallery -- --capsule-audit --appearance=light
 cargo run -p gallery -- --capsule-audit --audit-large-sizes --audit-text=large --appearance=dark
 ```
-实际 audit 截图由 Linux 100/150%、macOS 和 Windows 运行真实控件生成。Linux 覆盖四种字体密度、Xs/Sm/Md/Xl 和亮暗主题，macOS / Windows 覆盖标准字体及大号字体；原生桌面的 DPI 以真实窗口回报为准。启用 `MACOS_UI_CAPSULE_AUDIT=1` 后记录绝对画布测得的真实逻辑坐标；`scripts/measure-capsules.py` 读取原始 PNG，输出实际物理边界和墨迹中心偏差 CSV。字体回退不同仍可能造成跨平台字形差异，不能把原生抗锯齿 differences 当作布局不一致。
+实际 audit 截图由 Linux 100/150%、macOS 和 Windows 运行真实控件生成。Linux 覆盖四种正文字体密度、调用者选择的15/40/45/50px高度和亮暗主题，macOS / Windows 覆盖标准字体及大号字体；原生桌面的 DPI 以真实窗口回报为准。启用 `MACOS_UI_CAPSULE_AUDIT=1` 后记录绝对画布测得的真实逻辑坐标；`scripts/measure-capsules.py` 读取原始 PNG，输出实际物理边界和墨迹中心偏差 CSV。字体回退不同仍可能造成跨平台字形差异，不能把原生抗锯齿 differences 当作布局不一致。
 
 验收脚本要求所有预期画面存在，检查同组八种控件尺寸、语义状态及图标/文字组合的实际墨迹中心（±2 物理像素），并记录栅格反差估计。Popup 含有色圆形图标，测量其完整图标+文字组而非仅白色箭头。灰色禁用分段仍保留原尺寸和选中状态，但无可交互高光/动画；栅格反差不是 WCAG 名义色值合规证明，名义色值对比度另有主题单元测试。
 
@@ -96,6 +96,22 @@ cargo run -p gallery -- --capsule-audit --audit-large-sizes --audit-text=large -
 
 同字号控件不需要将左右半圆全部留空。共享 `CapsuleMetrics` 使用与实际 G⁴ 圆鼻相同的曲率半径、分段嵌套的最不利法向内缩以及字形/图标高度来计算 `R - sqrt((R-c)²-y²)` 保守留白；法向目标间隙 `c` 为 2 logical px 加半个物理像素。正常标签同规格共用留白，异常高的实际字形可增大安全空间；高度不变，文字胶囊的最小可见宽高比为 1.5:1（向上对齐偶数物理像素），避免短标签变成圆形；纯图标按钮仍允许圆形，明确的更大内容宽度自然增长。真实审计 CSV 同时记录像素墨迹到 GPU 实际曲线（原生采样）的距离，覆盖单字母、单中文、带重音/下伸字形及长文本截断。
 
-### 10. 整数名义字号比例
+### 10. 开发者自定义整数高度（无标准档位）
 
-标准四档名义高度为20/25/30/35逻辑px，字体为12/15/18/21逻辑px（精确3:5）。动态文字密度只对名义控件高度作最近5px量化，从而保持整数及精确比例；个别相邻密度档位可能得到同一控件大小。系统实际DPI仅把控件高度舍入到最近的物理像素，名义字号不改，奇数25/35断不向偶数高度取整。字形真实墨迹高受字母与CJK字体轮廓影响，不等于名义字号全高。非控件正文继续使用独立语义字体级别。
+库不定义 Xs/Sm/Md/Xl 或隐式默认高度。开发者必须在创建控件时给出明确的 `ControlHeight`，也是绑定应用或主题高度策略的类型。任意正的 5px 倍数都可用；非 5 倍数和零返回清晰的 `InvalidControlHeight` 错误，而非默默改高度。名义字号严格等于 height × 3/5（整数），DPI 只将实际渲染边界对齐到最近物理像素。不因全局正文大小偏好擅自改变显式控件高度。
+
+```rust
+use ui_kit::{Button, ControlHeight, Badge};
+let h = ControlHeight::new(45)?; // 任意开发者选择的合法逻辑像素
+let button = Button::new("save", "保存", h).primary();
+let badge = Badge::new("状态", h);
+```
+
+其他共享尺寸构造器（SegmentedControl、TokenField、PopUpButton、TextField、ComboBox、ColorWell 等）同样要求显式高度；SegmentedControl、TabBar 的高度指可见滑块，外轨增加自身法向内缩。文字胶囊最小宽高比 1.5:1，图标-only 可为圆形；更长的内容及真实 G⁴ 安全留白可以自然增加宽度。真实字形墨迹高不等于名义字号。
+
+示例应用自由定义自己的高度，而不是库支持的标准档。审计可直接运行任意两个合法高度：
+
+```bash
+cargo run -p gallery -- --capsule-audit --audit-heights=15,40 --appearance=light
+cargo run -p gallery -- --capsule-audit --audit-heights=45,50 --appearance=dark
+```

@@ -6,7 +6,7 @@ use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder, RenderOnce,
     SharedString, Styled, Window, canvas, div, point, px,
 };
-use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, ControlHeight, PhysicalPixelGrid};
 
 use crate::surface::liquid_glass_layer;
 
@@ -15,15 +15,17 @@ type StepHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct Stepper {
     id: ElementId,
+    height: ControlHeight,
     value_label: SharedString,
     on_increment: Option<StepHandler>,
     on_decrement: Option<StepHandler>,
 }
 
 impl Stepper {
-    pub fn new(id: impl Into<ElementId>, value_label: impl Into<SharedString>) -> Self {
+    pub fn new(id: impl Into<ElementId>, value_label: impl Into<SharedString>, height: ControlHeight) -> Self {
         Self {
             id: id.into(),
+            height,
             value_label: value_label.into(),
             on_increment: None,
             on_decrement: None,
@@ -46,7 +48,7 @@ impl RenderOnce for Stepper {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let height = grid.snap(ControlSize::Sm.scaled_height(tokens.typography.scale));
+        let height = grid.snap(self.height.height());
         let field_r = tokens.radius.control;
         let spec = tokens.corner(field_r);
         let hover_bg = tokens.control.fill_ghost_hover;
@@ -71,8 +73,8 @@ impl RenderOnce for Stepper {
                 }
             },
         )
-        .w(px(9.0))
-        .h(px(8.0));
+        .w(height*0.36)
+        .h(height*0.32);
 
         let dn_chevron = canvas(
             |_, _, _| (),
@@ -90,12 +92,12 @@ impl RenderOnce for Stepper {
                 }
             },
         )
-        .w(px(9.0))
-        .h(px(8.0));
+        .w(height*0.36)
+        .h(height*0.32);
 
         let mut inc_btn = gpui_base::Button::new(inc_id)
             .accessibility_label("Increment")
-            .w(px(19.0))
+            .w(height*0.76)
             .flex_1()
             .flex()
             .items_center()
@@ -108,7 +110,7 @@ impl RenderOnce for Stepper {
 
         let mut dec_btn = gpui_base::Button::new(dec_id)
             .accessibility_label("Decrement")
-            .w(px(19.0))
+            .w(height*0.76)
             .flex_1()
             .flex()
             .items_center()
@@ -129,11 +131,11 @@ impl RenderOnce for Stepper {
                 div()
                     .relative()
                     .h(height)
-                    .px(px(9.0))
+                    .px(height*0.36)
                     .rounded(field_r)
                     .flex()
                     .items_center()
-                    .text_size(tokens.typography.body_sm)
+                    .text_size(self.height.font_size())
                     .text_color(tokens.text.primary)
                     .child(liquid_glass_layer(
                         spec,
@@ -150,7 +152,7 @@ impl RenderOnce for Stepper {
             .child(
                 div()
                     .relative()
-                    .w(px(19.0))
+                    .w(height*0.76)
                     .h(height)
                     .rounded(field_r)
                     .overflow_hidden()

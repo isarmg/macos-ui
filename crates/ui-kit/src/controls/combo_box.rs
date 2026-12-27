@@ -8,7 +8,7 @@ use gpui::{
     RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
 use gpui_base::{Input, InputBase, input::InputState};
-use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid};
 
 use crate::focus::focus_ring_shadow;
 use crate::overlay::{MenuItem, MenuList, Popover, PopoverAnchor};
@@ -21,7 +21,7 @@ pub struct ComboBox {
     id: ElementId,
     state: Entity<InputState>,
     options: Vec<SharedString>,
-    size: ControlSize,
+    height: ControlHeight,
     disabled: bool,
     on_select: Option<SelectHandler>,
 }
@@ -31,19 +31,20 @@ impl ComboBox {
         id: impl Into<ElementId>,
         state: &Entity<InputState>,
         options: impl IntoIterator<Item = SharedString>,
+        height: ControlHeight,
     ) -> Self {
         Self {
             id: id.into(),
             state: state.clone(),
             options: options.into_iter().collect(),
-            size: ControlSize::Sm,
+            height,
             disabled: false,
             on_select: None,
         }
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.size = size;
+    pub fn height(mut self, height: ControlHeight) -> Self {
+        self.height = height;
         self
     }
 
@@ -66,10 +67,9 @@ impl RenderOnce for ComboBox {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let scale = tokens.typography.scale;
-        let metrics = CapsuleMetrics::resolve(self.size, scale, grid);
+        let metrics = CapsuleMetrics::resolve(self.height, grid);
         let height = metrics.height;
-        let radius = self.size.radius(&tokens.radius);
+        let radius = self.height.radius(&tokens.radius);
         let spec = tokens.corner(radius);
         let is_focused = super::sync_input_focus(&self.state, self.disabled, window, cx);
         let current_val: SharedString = self.state.read(cx).value().to_string().into();
@@ -101,8 +101,8 @@ impl RenderOnce for ComboBox {
             .disabled(self.disabled)
             .accessibility_label("Show suggestions")
             .relative()
-            .w(px(18.0))
-            .h(px(18.0))
+            .w(metrics.height*0.72)
+            .h(metrics.height*0.72)
             .rounded(px(3.5))
             .flex()
             .items_center()
@@ -134,8 +134,8 @@ impl RenderOnce for ComboBox {
                     },
                 )
                 .relative()
-                .w(px(9.0))
-                .h(px(9.0)),
+                .w(metrics.icon_size*0.65)
+                .h(metrics.icon_size*0.65),
             );
 
         let options = self.options;

@@ -8,11 +8,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, PathBuilder,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder,
     RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point,
     prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid, RadiusScale};
 
 use crate::surface::{continuous_layer, interactive_continuous_layer, liquid_glass_layer};
 
@@ -45,6 +45,7 @@ type AddHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct TabBar {
     id: ElementId,
+    height: ControlHeight,
     tabs: Vec<TabBarItem>,
     active_id: SharedString,
     on_select: Option<SelectHandler>,
@@ -57,9 +58,11 @@ impl TabBar {
         id: impl Into<ElementId>,
         tabs: impl IntoIterator<Item = TabBarItem>,
         active_id: impl Into<SharedString>,
+        height: ControlHeight,
     ) -> Self {
         Self {
             id: id.into(),
+            height,
             tabs: tabs.into_iter().collect(),
             active_id: active_id.into(),
             on_select: None,
@@ -95,8 +98,9 @@ impl RenderOnce for TabBar {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let bar_h = grid.snap_even(ControlSize::Md.scaled_height(tokens.typography.scale));
-        let inset = grid.snap(px(2.5));
+        let metrics=CapsuleMetrics::resolve(self.height,grid);
+        let inset = grid.snap(metrics.height*0.08);
+        let bar_h = metrics.enclosing_track_height(inset);
         let track_r = RadiusScale::capsule(bar_h);
         let tab_r = RadiusScale::concentric(track_r, inset);
         let track_spec = tokens.capsule_corner(bar_h);
@@ -104,8 +108,7 @@ impl RenderOnce for TabBar {
 
         let total = self.tabs.len();
         let active_idx = self.tabs.iter().position(|t| t.id == self.active_id);
-        let ctl_scale = 1.0 + (tokens.typography.scale.factor() - 1.0) * 0.75;
-        let div_h = grid.snap(px(13.0 * ctl_scale));
+        let div_h = grid.snap(metrics.height*0.45);
         let tab_shadow = tokens.glass.thumb_shadow.clone();
 
         let mut strip = div()
@@ -140,9 +143,9 @@ impl RenderOnce for TabBar {
                 .id(row_id)
                 .relative()
                 .flex_1()
-                .min_w(px(72.0))
+                .min_w(metrics.minimum_width(true,grid))
                 .h_full()
-                .px(px(10.0))
+                .px(metrics.padding)
                 .rounded(tab_r)
                 .cursor_pointer()
                 .flex()
@@ -150,10 +153,10 @@ impl RenderOnce for TabBar {
                 .items_center()
                 .justify_between()
                 .gap(px(6.0))
-                .text_size(tokens.typography.body_sm)
+                .text_size(metrics.text_size)
+                .line_height(metrics.line_height)
                 .when(is_active, |el| {
                     el.text_color(tokens.text.primary)
-                        .font_weight(FontWeight::MEDIUM)
                         .shadow(tab_shadow.clone())
                 })
                 .when(!is_active, |el| {
@@ -188,8 +191,8 @@ impl RenderOnce for TabBar {
                         div()
                             .id(close_id)
                             .relative()
-                            .w(px(15.0))
-                            .h(px(15.0))
+                            .w(metrics.icon_size)
+                            .h(metrics.icon_size)
                             .flex_shrink_0()
                             .rounded(px(999.0))
                             .flex()
@@ -220,8 +223,8 @@ impl RenderOnce for TabBar {
                                         }
                                     },
                                 )
-                                .w(px(8.0))
-                                .h(px(8.0)),
+                                .w(metrics.icon_size*0.55)
+                                .h(metrics.icon_size*0.55),
                             ),
                     )
                 });
@@ -302,8 +305,8 @@ impl RenderOnce for TabBar {
                             },
                         )
                         .relative()
-                        .w(px(11.0))
-                        .h(px(11.0)),
+                        .w(metrics.icon_size*0.7)
+                        .h(metrics.icon_size*0.7),
                     ),
             );
         }

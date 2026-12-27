@@ -3,7 +3,7 @@
 //!
 //! Inherits `gpui-base` keyboard activation (Enter/Space), Tab focus traversal,
 //! disabled handling, and AccessKit `Role::Button` semantics, styled with:
-//! - macOS 27 capsule scale (`22 / 26 / 30 / 36px`)
+//! - caller-provided capsule height and exact 3:5 typography
 //! - Clean flat solid / translucent Liquid Glass surfaces with crisp physical-pixel hairlines
 //! - Subtle accent-tinted ambient bloom on Active Primary buttons (desaturates when Inactive)
 //! - Soft keyboard-only 3.5px Focus Ring
@@ -16,7 +16,7 @@ use gpui::{
     div, point, prelude::FluentBuilder, px, rgba,
 };
 use gpui_base::Selectable;
-use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid};
 
 use crate::focus::apply_focus_ring;
 use crate::surface::{interactive_continuous_layer, interactive_glass_layer};
@@ -41,7 +41,7 @@ pub struct Button {
     leading_icon: Option<AnyElement>,
     shortcut_hint: Option<SharedString>,
     variant: ButtonVariant,
-    size: ControlSize,
+    height: ControlHeight,
     disabled: bool,
     selected: bool,
     open: bool,
@@ -53,14 +53,14 @@ pub struct Button {
 }
 
 impl Button {
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, height: ControlHeight) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
             leading_icon: None,
             shortcut_hint: None,
             variant: ButtonVariant::Secondary,
-            size: ControlSize::Sm,
+            height,
             disabled: false,
             selected: false,
             open: false,
@@ -127,8 +127,8 @@ impl Button {
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.size = size;
+    pub fn height(mut self, height: ControlHeight) -> Self {
+        self.height = height;
         self
     }
 
@@ -187,8 +187,7 @@ impl RenderOnce for Button {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let text_scale = tokens.typography.scale;
-        let metrics = CapsuleMetrics::resolve(self.size, text_scale, grid);
+        let metrics = CapsuleMetrics::resolve(self.height, grid);
         let height = metrics.height;
         let font_sz = metrics.text_size;
         // Unified True Single-Sided G⁴ Continuous Capsule (`β = 40°`).
@@ -341,7 +340,7 @@ impl RenderOnce for Button {
 
         let disabled_fg = tokens.text.disabled;
         let (label, h_pad) = super::capsule_label::centered_label_layout(self.label.clone(), metrics, fg, window, cx);
-        let hint_metrics = CapsuleMetrics::resolve(ControlSize::Xs, text_scale, grid);
+        let hint_metrics = metrics;
         let hint_color =
             if self.disabled {
                 disabled_fg

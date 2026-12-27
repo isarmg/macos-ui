@@ -8,7 +8,7 @@ use gpui::{
     InteractiveElement, IntoElement, ParentElement, PathBuilder, RenderOnce, SharedString, Styled,
     Window, canvas, div, point, prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, ControlSize, MotionCurve, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, ControlHeight, MotionCurve, PhysicalPixelGrid};
 
 use crate::focus::apply_focus_ring;
 use crate::surface::interactive_continuous_layer;
@@ -18,6 +18,7 @@ type ToggleHandler = Rc<dyn Fn(bool, &ClickEvent, &mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct Disclosure {
     id: ElementId,
+    height: ControlHeight,
     label: SharedString,
     expanded: bool,
     children: Vec<AnyElement>,
@@ -25,9 +26,10 @@ pub struct Disclosure {
 }
 
 impl Disclosure {
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, expanded: bool) -> Self {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, expanded: bool, height: ControlHeight) -> Self {
         Self {
             id: id.into(),
+            height,
             label: label.into(),
             expanded,
             children: Vec::new(),
@@ -87,11 +89,11 @@ impl RenderOnce for Disclosure {
             },
         )
         .relative()
-        .w(px(12.0))
-        .h(px(12.0))
+        .w(grid.snap(self.height.height()*0.48))
+        .h(grid.snap(self.height.height()*0.48))
         .flex_shrink_0();
 
-        let header_h = grid.snap_even(ControlSize::Sm.scaled_height(tokens.typography.scale));
+        let header_h = grid.snap(self.height.height());
         let mut header = gpui_base::Button::new(self.id)
             .accessibility_label(self.label.clone())
             .relative()
@@ -102,7 +104,7 @@ impl RenderOnce for Disclosure {
             .flex_row()
             .items_center()
             .gap(px(6.0))
-            .text_size(tokens.typography.body)
+            .text_size(self.height.font_size())
             .font_weight(FontWeight::MEDIUM)
             .text_color(tokens.text.primary)
             .hover(|s| s)

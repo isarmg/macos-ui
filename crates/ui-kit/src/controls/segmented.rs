@@ -12,7 +12,7 @@ use gpui::{
     Animation, AnimationExt, App, Axis, ElementId, InteractiveElement, IntoElement,
     ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlSize, MotionCurve, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, MotionCurve, PhysicalPixelGrid, RadiusScale};
 
 use crate::focus::apply_focus_ring;
 use crate::surface::{continuous_layer, interactive_continuous_layer, liquid_glass_layer};
@@ -46,7 +46,7 @@ pub struct SegmentedControl {
     id: ElementId,
     items: Vec<SegmentItem>,
     selected: SharedString,
-    size: ControlSize,
+    height: ControlHeight,
     on_change: Option<ChangeHandler>,
 }
 
@@ -55,18 +55,19 @@ impl SegmentedControl {
         id: impl Into<ElementId>,
         items: impl IntoIterator<Item = SegmentItem>,
         selected: impl Into<SharedString>,
+        height: ControlHeight,
     ) -> Self {
         Self {
             id: id.into(),
             items: items.into_iter().collect(),
             selected: selected.into(),
-            size: ControlSize::Sm,
+            height,
             on_change: None,
         }
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.size = size;
+    pub fn height(mut self, height: ControlHeight) -> Self {
+        self.height = height;
         self
     }
 
@@ -85,8 +86,7 @@ impl RenderOnce for SegmentedControl {
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
 
-        let text_scale = tokens.typography.scale;
-        let metrics = CapsuleMetrics::resolve(self.size, text_scale, grid);
+        let metrics = CapsuleMetrics::resolve(self.height, grid);
         let track_inset = grid.snap(px(2.0));
         let track_height = metrics.enclosing_track_height(track_inset);
         let font_sz = metrics.text_size;
@@ -100,8 +100,7 @@ impl RenderOnce for SegmentedControl {
         let on_change = self.on_change.clone();
         let anim_duration = tokens.motion.standard;
         let is_reduced = tokens.motion.reduced;
-        let ctl_scale = 1.0 + (text_scale.factor() - 1.0) * 0.75;
-        let div_h = grid.snap(px(11.0 * ctl_scale));
+        let div_h = grid.snap(metrics.height*0.45);
         let thumb_shadow = tokens.glass.thumb_shadow.clone();
 
         let mut tabs = gpui_base::Tabs::new(self.id.clone())

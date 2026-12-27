@@ -379,9 +379,9 @@ impl ThemeTokens {
     }
 
     /// Resolves a control's outer corner radius token (used for shadow/clip layout hints).
-    pub fn control_radius(&self, size: crate::ControlSize) -> Pixels {
+    pub fn control_radius(&self, size: crate::ControlHeight) -> Pixels {
         if self.language.is_liquid_glass() {
-            RadiusScale::capsule(size.scaled_height(self.typography.scale))
+            RadiusScale::capsule(size.height())
         } else {
             size.radius(&self.radius)
         }

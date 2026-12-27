@@ -29,9 +29,11 @@ use ui_kit::{
 };
 use ui_platform::{PlatformContext, WindowControlsPlacement, WindowMaterial};
 use ui_theme::{
-    AccentColor, ActiveThemeExt, AppearanceMode, ContinuousCornerSpec, ControlSize, CornerCurve,
+    AccentColor, ActiveThemeExt, AppearanceMode, ContinuousCornerSpec, ControlHeight, CornerCurve,
     PhysicalPixelGrid, ThemeState, ThemeTokens,
 };
+
+fn chosen_height(px:u32)->ControlHeight { ControlHeight::new(px).expect("application-supplied height") }
 
 include!(concat!(env!("OUT_DIR"), "/embedded_fonts.rs"));
 
@@ -1433,10 +1435,9 @@ impl DemoApp {
                             .when(self.nav != NavSection::Settings, |bar| {
                                 bar.child(
                                     div().w(px(210.0)).child(
-                                        TextField::new("demo-search", &self.search_input)
+                                        TextField::new("demo-search", &self.search_input, chosen_height(30))
                                             .search()
                                             .clear_accessibility_label("清除搜索")
-                                            .size(ControlSize::Md)
                                             .accessibility_label("搜索任务"),
                                     ),
                                 )
@@ -1475,9 +1476,8 @@ impl DemoApp {
                             )
                             .when(self.nav != NavSection::Settings, |bar| {
                                 bar.child(
-                                    Button::new("toolbar-new-task", "+ 新建")
+                                    Button::new("toolbar-new-task", "+ 新建", chosen_height(30))
                                         .tinted()
-                                        .size(ControlSize::Md)
                                         .on_click(move |_, window, cx| {
                                             modal_handle.open(window, cx);
                                         }),
@@ -1625,10 +1625,10 @@ impl DemoApp {
                                                 .child(task_preview(task.title.as_ref())),
                                         )
                                         .when(task.pinned, |row| {
-                                            row.child(div().flex_shrink_0().child(Badge::new("置顶").accent()))
+                                            row.child(div().flex_shrink_0().child(Badge::new("置顶", chosen_height(20)).accent()))
                                         })
                                         .when(task.completed, |row| {
-                                            row.child(div().flex_shrink_0().child(Badge::new("已完成").success()))
+                                            row.child(div().flex_shrink_0().child(Badge::new("已完成", chosen_height(20)).success()))
                                         }),
                                 )
                                 .child(
@@ -1684,8 +1684,7 @@ impl DemoApp {
                     .gap(px(8.0))
                     .child(
                         div().flex_1().child(
-                            TextField::new("quick-add-field", &self.quick_add_input)
-                                .size(ControlSize::Md)
+                            TextField::new("quick-add-field", &self.quick_add_input, chosen_height(30))
                                 .capsule(true)
                                 .clearable(true)
                                 .clear_accessibility_label("清除文本")
@@ -1693,9 +1692,8 @@ impl DemoApp {
                         ),
                     )
                     .child(
-                        Button::new("quick-add-btn", "添加")
+                        Button::new("quick-add-btn", "添加", chosen_height(30))
                             .primary()
-                            .size(ControlSize::Md)
                             .on_click(move |_, window, cx| {
                                 quick_add_entity.update(cx, |this, cx| {
                                     this.quick_add_from_input(window, cx);
@@ -1809,7 +1807,7 @@ impl DemoApp {
                                     .text_color(tokens.text.secondary)
                                     .child("任务检视器"),
                             )
-                            .child(Badge::new(tag_label(task.tag)).accent()),
+                            .child(Badge::new(tag_label(task.tag), chosen_height(20)).accent()),
                     )
                     .child(
                         div()
@@ -1989,9 +1987,8 @@ impl DemoApp {
                             .items_center()
                             .justify_end()
                             .child(
-                                Button::new("insp-delete", "删除任务…")
+                                Button::new("insp-delete", "删除任务…", chosen_height(30))
                                     .destructive_quiet()
-                                    .size(ControlSize::Md)
                                     .on_click(move |_, window, cx| {
                                         e_del.update(cx, |this, cx| this.request_delete(id, window, cx));
                                     }),
@@ -2495,6 +2492,7 @@ impl DemoApp {
                                                 SegmentItem::new("dwm", "Win11 原生"),
                                             ],
                                             frame_val,
+                                            chosen_height(25),
                                         )
                                         .on_change(move |val, window, cx| {
                                             let next = if val.as_ref() == "dwm" {
@@ -2550,6 +2548,7 @@ impl DemoApp {
                                                 SegmentItem::new("g1", "G¹ 普通"),
                                             ],
                                             curve_val,
+                                            chosen_height(25),
                                         )
                                         .on_change(move |val, _, cx| {
                                             let curve = match val.as_ref() {
@@ -2601,6 +2600,7 @@ impl DemoApp {
                                                         SegmentItem::new("26", "26px"),
                                                     ],
                                                     radius_val,
+                                                    chosen_height(25),
                                                 )
                                                 .on_change(move |val, _, cx| {
                                                     let r = match val.as_ref() {
@@ -2651,6 +2651,7 @@ impl DemoApp {
                                                         SegmentItem::new("none", "极简无框"),
                                                     ],
                                                     rim_val,
+                                                    chosen_height(25),
                                                 )
                                                 .on_change(move |val, _, cx| {
                                                     let style = match val.as_ref() {
@@ -2702,6 +2703,7 @@ impl DemoApp {
                                                     SegmentItem::new("opaque", "不透明"),
                                                 ],
                                                 material_val,
+                                                chosen_height(25),
                                             )
                                             .on_change(move |val, window, cx| {
                                                 let next = match val.as_ref() {
@@ -2758,6 +2760,7 @@ impl DemoApp {
                                                 SegmentItem::new("win11", "Windows 11"),
                                             ],
                                             ctrl_val,
+                                            chosen_height(25),
                                         )
                                         .on_change(move |val, _, cx| {
                                             let style = if val.as_ref() == "macos" {
@@ -2806,6 +2809,7 @@ impl DemoApp {
                                                 SegmentItem::new("floating", "悬浮玻璃"),
                                             ],
                                             sb_val,
+                                            chosen_height(25),
                                         )
                                         .on_change(move |val, _, cx| {
                                             let style = if val.as_ref() == "floating" {
@@ -2913,18 +2917,16 @@ impl DemoApp {
                         }
                     })
                     .child(
-                        Button::new("delete-cancel", "取消")
+                        Button::new("delete-cancel", "取消", chosen_height(30))
                             .secondary()
-                            .size(ControlSize::Md)
                             .track_focus(&self.delete_cancel_focus)
                             .on_click(move |_, window, cx| {
                                 cancel.update(cx, |this, cx| this.cancel_delete(window, cx));
                             }),
                     )
                     .child(
-                        Button::new("delete-confirm", "删除任务")
+                        Button::new("delete-confirm", "删除任务", chosen_height(30))
                             .destructive()
-                            .size(ControlSize::Md)
                             .track_focus(&self.delete_confirm_focus)
                             .disabled(target.is_none())
                             .on_click(move |_, window, cx| {
@@ -2944,8 +2946,7 @@ impl DemoApp {
         for (idx, (tag, label)) in DEMO_TAGS.iter().enumerate() {
             let tag = *tag;
             let e = cx.entity().clone();
-            let btn = Button::new(format!("modal-tag-{}", idx), *label)
-                .size(ControlSize::Sm)
+            let btn = Button::new(format!("modal-tag-{}", idx), *label, chosen_height(25))
                 .leading_icon(TagDot::new(tag));
             let btn = if self.modal_tag == tag {
                 btn.tinted()
@@ -2978,15 +2979,13 @@ impl DemoApp {
                     .flex_col()
                     .gap(px(10.0))
                     .child(
-                        TextField::new("modal-title-field", &self.modal_title_input)
-                            .size(ControlSize::Md)
+                        TextField::new("modal-title-field", &self.modal_title_input, chosen_height(30))
                             .clearable(true)
                             .clear_accessibility_label("清除文本")
                             .accessibility_label("任务标题"),
                     )
                     .child(
-                        TextField::new("modal-note-field", &self.modal_note_input)
-                            .size(ControlSize::Md)
+                        TextField::new("modal-note-field", &self.modal_note_input, chosen_height(30))
                             .clearable(true)
                             .clear_accessibility_label("清除文本")
                             .accessibility_label("任务备注"),
@@ -2999,17 +2998,15 @@ impl DemoApp {
                     .flex_row()
                     .gap(px(8.0))
                     .child(
-                        Button::new("modal-cancel-btn", "取消")
+                        Button::new("modal-cancel-btn", "取消", chosen_height(30))
                             .secondary()
-                            .size(ControlSize::Md)
                             .on_click(move |_, window, cx| {
                                 cancel_handle.close(window, cx);
                             }),
                     )
                     .child(
-                        Button::new("modal-create-btn", "创建任务")
+                        Button::new("modal-create-btn", "创建任务", chosen_height(30))
                             .primary()
-                            .size(ControlSize::Md)
                             .on_click(move |_, window, cx| {
                                 confirm_entity
                                     .update(cx, |this, cx| this.create_from_modal(window, cx));

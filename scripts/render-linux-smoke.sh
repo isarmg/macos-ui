@@ -125,16 +125,16 @@ capture gallery "macOS HIG Gallery" gallery-compact-light-100 light 1.0 960 620 
 capture demo "Focus Desk" focus-desk-compact-light-100 light 1.0 960 620 --compare-window
 capture demo "Focus Desk" focus-desk-compact-dark-100 dark 1.0 960 620 --compare-window
 capture demo "Focus Desk" focus-desk-long-content-compact light 1.0 960 620 --compare-window --layout-stress
-capture gallery "macOS HIG Gallery" capsule-audit-light-100 light 1.0 960 620 --capsule-audit
-capture gallery "macOS HIG Gallery" capsule-audit-light-150 light 1.5 1440 930 --capsule-audit
+capture gallery "macOS HIG Gallery" capsule-audit-light-100 light 1.0 960 620 --capsule-audit --audit-heights=15,40
+capture gallery "macOS HIG Gallery" capsule-audit-light-150 light 1.5 1440 930 --capsule-audit --audit-heights=15,40
 
-capture gallery "macOS HIG Gallery" capsule-audit-md-xl-light-100 light 1.0 960 620 --capsule-audit --audit-large-sizes
-capture gallery "macOS HIG Gallery" capsule-audit-md-xl-large-dark-150 dark 1.5 1440 930 --capsule-audit --audit-large-sizes --audit-text=large
-capture gallery "macOS HIG Gallery" capsule-audit-compact-dark-100 dark 1.0 960 620 --capsule-audit --audit-text=compact
-capture gallery "macOS HIG Gallery" capsule-audit-md-xl-comfortable-light-100 light 1.0 960 620 --capsule-audit --audit-large-sizes --audit-text=comfortable
+capture gallery "macOS HIG Gallery" capsule-audit-custom-large-light-100 light 1.0 960 620 --capsule-audit --audit-heights=45,50
+capture gallery "macOS HIG Gallery" capsule-audit-custom-large-large-dark-150 dark 1.5 1440 930 --capsule-audit --audit-heights=45,50 --audit-text=large
+capture gallery "macOS HIG Gallery" capsule-audit-compact-dark-100 dark 1.0 960 620 --capsule-audit --audit-heights=15,40 --audit-text=compact
+capture gallery "macOS HIG Gallery" capsule-audit-custom-large-comfortable-light-100 light 1.0 960 620 --capsule-audit --audit-heights=45,50 --audit-text=comfortable
 
-capture gallery "macOS HIG Gallery" capsule-audit-short-light-100 light 1.0 960 620 --capsule-audit --audit-short
-capture gallery "macOS HIG Gallery" capsule-audit-md-xl-short-light-150 light 1.5 1440 930 --capsule-audit --audit-short --audit-large-sizes
+capture gallery "macOS HIG Gallery" capsule-audit-short-light-100 light 1.0 960 620 --capsule-audit --audit-heights=15,40 --audit-short
+capture gallery "macOS HIG Gallery" capsule-audit-custom-large-short-light-150 light 1.5 1440 930 --capsule-audit --audit-short --audit-heights=45,50
 # Confirm that high DPI was actually applied by GPUI, not merely requested or
 # post-processed in ImageMagick. The same logical launch size yields 1.5x pixels.
 for prefix in gallery focus-desk; do
