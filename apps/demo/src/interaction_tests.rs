@@ -55,11 +55,16 @@ fn headless_delete_confirmation() {
                     redraw(w, cx);
                     view.update(cx, |v, cx| {
                         v.add_task("长标题 / Long CJK and English ".repeat(12),
-                            "完整备注 / Full detail 日本語 한글 English. ".repeat(100),
+                            vec!["完整备注 / Full detail 日本語 한글 English."; 100].join("\n"),
                             FinderTagColor::Blue, cx);
                         v.toast = None;
                     });
                     redraw(w, cx);
+                    let record = &view.read(cx).tasks[0];
+                    assert_eq!(record.note.lines().count(), 100, "original paragraph breaks remain intact");
+                    assert_eq!(task_preview(record.note.as_ref()).lines().count(), 1);
+                    assert!(view.read(cx).list_scroll.max_offset().y < px(100.0),
+                        "multiline notes must not inflate the list row");
                     let inspector = view.read(cx).inspector_scroll.clone();
                     assert!(inspector.max_offset().y > px(200.0), "long detail requires a real vertical scroll range");
                     assert!(inspector.bounds().bottom() < w.viewport_size().height - px(25.0),

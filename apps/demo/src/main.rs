@@ -132,6 +132,13 @@ const DEMO_TAGS: &[(FinderTagColor, &str)] = &[
     (FinderTagColor::Red, "紧急"),
 ];
 
+/// GPUI's line clamp is paragraph-scoped. Collapse whitespace only in
+/// compact previews so an arbitrary number of user line breaks cannot
+/// inflate a list row. The task data and inspector retain the original text.
+fn task_preview(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn tag_label(tag: FinderTagColor) -> &'static str {
     DEMO_TAGS
         .iter()
@@ -1615,7 +1622,7 @@ impl DemoApp {
                                                 } else {
                                                     tokens.text.primary
                                                 })
-                                                .child(task.title.clone()),
+                                                .child(task_preview(task.title.as_ref())),
                                         )
                                         .when(task.pinned, |row| {
                                             row.child(div().flex_shrink_0().child(Badge::new("置顶").accent()))
@@ -1632,7 +1639,7 @@ impl DemoApp {
                                         .overflow_hidden()
                                         .text_size(px(12.0))
                                         .text_color(tokens.text.secondary)
-                                        .child(task.note.clone()),
+                                        .child(task_preview(task.note.as_ref())),
                                 ),
                         )
                         .child(
