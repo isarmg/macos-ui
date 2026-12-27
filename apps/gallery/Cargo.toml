@@ -1,0 +1,17 @@
+[package]
+name = "gallery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+app-core.workspace = true
+gpui.workspace = true
+gpui-base.workspace = true
+gpui-kit.workspace = true
+ui-kit.workspace = true
+ui-platform.workspace = true
+ui-theme.workspace = true

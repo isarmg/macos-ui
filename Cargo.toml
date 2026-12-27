@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/app-core",
+    "crates/ui-platform",
+    "crates/ui-theme",
+    "crates/ui-kit",
+    "apps/gallery",
+    "apps/desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+# Core UI stack: lock gpui-kit without default styled gpui-component/assets so we own
+# 100% of our Apple HIG design system while reusing gpui-base (IME, focus, popover, a11y).
+gpui = { version = "=0.3.0" }
+gpui-base = { version = "1.1.0", default-features = false, features = ["gpui-pre"] }
+gpui-kit = { version = "1.1.0", default-features = false, features = ["gpui-pre", "x11"] }
+
+# Platform interop
+raw-window-handle = "0.6"
+smallvec = "1.15"
+
+# Internal workspace crates
+app-core = { path = "crates/app-core" }
+ui-platform = { path = "crates/ui-platform" }
+ui-theme = { path = "crates/ui-theme" }
+ui-kit = { path = "crates/ui-kit" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+todo = "deny"
+dbg_macro = "deny"

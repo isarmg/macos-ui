@@ -1,0 +1,163 @@
+//! Unified Apple HIG typography stack (`SF Pro Text` / `SF Pro Display` / `PingFang SC` / `SF Mono`)
+//! shared consistently across Windows 11, macOS, and Linux/Web, plus automatic local/embedded font
+//! registration into GPUI's `TextSystem`.
+
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+
+use gpui::{App, Font, FontFallbacks, SharedString};
+
+/// Unified Apple font stack consumed by `ui-theme`, `ui-kit`, and `WindowShell` on every OS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontStack {
+    /// Primary Latin UI optical text family (`< 20pt`: `"SF Pro Text"`).
+    pub ui_sans: SharedString,
+    /// Primary Latin UI optical display family (`>= 20pt`: `"SF Pro Display"`).
+    pub ui_display: SharedString,
+    /// Ordered Apple-first fallback chain (`SF Pro` -> `PingFang SC` -> `Hiragino Sans GB` -> OS safety fallbacks).
+    pub ui_sans_fallbacks: Vec<String>,
+    /// Primary monospace family (`"SF Mono"`).
+    pub mono: SharedString,
+    /// Ordered monospace fallbacks.
+    pub mono_fallbacks: Vec<String>,
+}
+
+impl FontStack {
+    /// Official unified Apple HIG font stack used across **all** platforms (Windows 11, macOS, Linux).
+    ///
+    /// Prioritizes genuine Apple typefaces (`SF Pro Text`, `SF Pro Display`, `SF Pro`, `PingFang SC`,
+    /// `Hiragino Sans GB`, `SF Mono`) loaded either from the OS or from bundled `assets/fonts/`,
+    /// retaining minimal OS sans-serif safety fallbacks only so glyphs never render as tofu boxes
+    /// on hosts where Apple fonts have not yet been installed or bundled.
+    pub fn apple_unified() -> Self {
+        Self {
+            ui_sans: "SF Pro Text".into(),
+            ui_display: "SF Pro Display".into(),
+            ui_sans_fallbacks: vec![
+                "SF Pro".into(),
+                "PingFang SC".into(),
+                "Hiragino Sans GB".into(),
+                ".SystemUIFont".into(),
+                // Safety net if Apple fonts are neither installed nor placed in assets/fonts/
+                "Segoe UI Variable Text".into(),
+                "Microsoft YaHei UI".into(),
+                "Noto Sans CJK SC".into(),
+            ],
+            mono: "SF Mono".into(),
+            mono_fallbacks: vec![
+                "PingFang SC".into(),
+                "Menlo".into(),
+                "Cascadia Mono".into(),
+                "Consolas".into(),
+                "Microsoft YaHei UI".into(),
+                "Noto Sans CJK SC".into(),
+            ],
+        }
+    }
+
+    pub fn gpui_ui_fallbacks(&self) -> FontFallbacks {
+        FontFallbacks::from_fonts(self.ui_sans_fallbacks.clone())
+    }
+
+    pub fn gpui_mono_fallbacks(&self) -> FontFallbacks {
+        FontFallbacks::from_fonts(self.mono_fallbacks.clone())
+    }
+
+    /// Ready-to-use GPUI `Font` for standard UI text (`< 20pt`, `SF Pro Text` + `PingFang SC`).
+    pub fn ui_font(&self) -> Font {
+        Font {
+            family: self.ui_sans.clone(),
+            fallbacks: Some(self.gpui_ui_fallbacks()),
+            ..Default::default()
+        }
+    }
+
+    /// Ready-to-use GPUI `Font` for Apple Display titles (`>= 20pt`, `SF Pro Display` + `PingFang SC`).
+    pub fn display_font(&self) -> Font {
+        let mut fallbacks = Vec::with_capacity(self.ui_sans_fallbacks.len() + 1);
+        fallbacks.push(self.ui_sans.to_string());
+        fallbacks.extend(self.ui_sans_fallbacks.iter().cloned());
+        Font {
+            family: self.ui_display.clone(),
+            fallbacks: Some(FontFallbacks::from_fonts(fallbacks)),
+            ..Default::default()
+        }
+    }
+
+    /// Ready-to-use GPUI `Font` for tabular readouts, shortcuts, and code (`SF Mono` + `PingFang SC`).
+    pub fn mono_font(&self) -> Font {
+        Font {
+            family: self.mono.clone(),
+            fallbacks: Some(self.gpui_mono_fallbacks()),
+            ..Default::default()
+        }
+    }
+}
+
+/// Registers embedded font bytes (e.g. `include_bytes!`) directly into GPUI's `TextSystem`.
+pub fn register_embedded_fonts(fonts: Vec<Cow<'static, [u8]>>, cx: &App) -> usize {
+    let count = fonts.len();
+    if count == 0 {
+        return 0;
+    }
+    match cx.text_system().add_fonts(fonts) {
+        Ok(()) => count,
+        Err(_) => 0,
+    }
+}
+
+/// Scans a directory for `.otf`, `.ttf`, and `.ttc` Apple font files and registers them with GPUI.
+pub fn load_apple_fonts_from_dir(dir: &Path, cx: &App) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .map(|ext| matches!(ext.to_ascii_lowercase().as_str(), "otf" | "ttf" | "ttc"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    files.sort();
+
+    let mut loaded = 0usize;
+    for path in files {
+        if let Ok(bytes) = std::fs::read(&path)
+            && cx.text_system().add_fonts(vec![Cow::Owned(bytes)]).is_ok()
+        {
+            loaded += 1;
+        }
+    }
+    loaded
+}
+
+/// Discovers and registers Apple fonts from standard `assets/fonts` locations (beside the
+/// executable or in the current working directory) so Windows/Linux builds render native
+/// `SF Pro Text`, `SF Pro Display`, `SF Mono`, and `PingFang SC` without OS-level installation.
+pub fn register_apple_fonts(cx: &App) -> usize {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        dirs.push(parent.join("assets").join("fonts"));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let cwd_dir = cwd.join("assets").join("fonts");
+        if !dirs.contains(&cwd_dir) {
+            dirs.push(cwd_dir);
+        }
+    }
+
+    let mut total = 0usize;
+    for dir in dirs {
+        if dir.is_dir() {
+            total += load_apple_fonts_from_dir(&dir, cx);
+        }
+    }
+    total
+}

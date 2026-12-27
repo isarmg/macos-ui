@@ -1,0 +1,16 @@
+[package]
+name = "ui-kit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# Strictly OS-agnostic: zero `#[cfg(target_os)]` permitted in this crate.
+[dependencies]
+gpui.workspace = true
+gpui-base.workspace = true
+smallvec.workspace = true
+ui-platform.workspace = true
+ui-theme.workspace = true

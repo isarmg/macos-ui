@@ -1,0 +1,362 @@
+//! Apple HIG macOS 27 `Button` built atop `gpui_base::Button` with GPU continuous G⁴ corners
+//! and dimensional Liquid Glass lens optics.
+//!
+//! Inherits `gpui-base` keyboard activation (Enter/Space), Tab focus traversal,
+//! disabled handling, and AccessKit `Role::Button` semantics, styled with:
+//! - macOS 27 capsule scale (`22 / 26 / 30 / 36px`)
+//! - Clean flat solid / translucent Liquid Glass surfaces with crisp physical-pixel hairlines
+//! - Subtle accent-tinted ambient bloom on Active Primary buttons (desaturates when Inactive)
+//! - Soft keyboard-only 3.5px Focus Ring
+
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, BoxShadow, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, point, prelude::FluentBuilder, px, relative, rgba,
+};
+use gpui_base::Selectable;
+use ui_theme::{ActiveThemeExt, ControlSize, PhysicalPixelGrid};
+
+use crate::focus::apply_focus_ring;
+use crate::surface::{interactive_continuous_layer, interactive_glass_layer};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ButtonVariant {
+    Primary,
+    #[default]
+    Secondary,
+    /// macOS 27 Accent-Tinted Glass button (soft translucent accent fill + accent label).
+    Tinted,
+    Ghost,
+    Destructive,
+}
+
+type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+#[derive(IntoElement)]
+pub struct Button {
+    id: ElementId,
+    label: SharedString,
+    leading_icon: Option<AnyElement>,
+    shortcut_hint: Option<SharedString>,
+    variant: ButtonVariant,
+    size: ControlSize,
+    disabled: bool,
+    selected: bool,
+    open: bool,
+    full_width: bool,
+    radius_override: Option<Pixels>,
+    on_click: Option<ClickHandler>,
+}
+
+impl Button {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            leading_icon: None,
+            shortcut_hint: None,
+            variant: ButtonVariant::Secondary,
+            size: ControlSize::Sm,
+            disabled: false,
+            selected: false,
+            open: false,
+            full_width: false,
+            radius_override: None,
+            on_click: None,
+        }
+    }
+
+    pub fn leading_icon(mut self, icon: impl IntoElement) -> Self {
+        self.leading_icon = Some(icon.into_any_element());
+        self
+    }
+
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    pub fn primary(mut self) -> Self {
+        self.variant = ButtonVariant::Primary;
+        self
+    }
+
+    pub fn secondary(mut self) -> Self {
+        self.variant = ButtonVariant::Secondary;
+        self
+    }
+
+    pub fn tinted(mut self) -> Self {
+        self.variant = ButtonVariant::Tinted;
+        self
+    }
+
+    pub fn ghost(mut self) -> Self {
+        self.variant = ButtonVariant::Ghost;
+        self
+    }
+
+    pub fn destructive(mut self) -> Self {
+        self.variant = ButtonVariant::Destructive;
+        self
+    }
+
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn shortcut_hint(mut self, hint: impl Into<SharedString>) -> Self {
+        self.shortcut_hint = Some(hint.into());
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn full_width(mut self, full_width: bool) -> Self {
+        self.full_width = full_width;
+        self
+    }
+
+    /// Overrides the default capsule radius (e.g. concentric inner radius inside a `Menu`).
+    pub fn radius(mut self, radius: Pixels) -> Self {
+        self.radius_override = Some(radius);
+        self
+    }
+
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl Selectable for Button {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
+    }
+
+    fn open(mut self, open: bool) -> Self {
+        self.open = open;
+        self
+    }
+
+    fn is_open(&self) -> bool {
+        self.open
+    }
+}
+
+impl RenderOnce for Button {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let tokens = cx.theme_tokens().clone();
+        let grid = PhysicalPixelGrid::from_window(window);
+        let hairline = grid.hairline();
+        let text_scale = tokens.typography.scale;
+        let height = grid.snap_even(self.size.scaled_height(text_scale));
+        let h_pad = grid.snap(self.size.scaled_horizontal_padding(text_scale));
+        let font_sz = self.size.scaled_font_size(text_scale);
+        // Use True Single-Sided G⁴ Continuous Capsule (`β = 22.5°`, `R_tip ≈ 0.495H`, plump 135° nose arc)
+        // across ALL sizes (20/24/28/36pt), never falling back to G¹ semicircles or flat-ended rects.
+        let (radius, corner_spec) = match self.radius_override {
+            Some(r) => (r, tokens.corner(r)),
+            None => (tokens.control_radius(self.size), tokens.capsule_corner(height)),
+        };
+        let is_active = tokens.activity.is_active();
+
+        let (fg, shadows, bg_layer) = match self.variant {
+            ButtonVariant::Primary => {
+                let fg = if is_active {
+                    tokens.text.on_accent
+                } else {
+                    tokens.text.secondary
+                };
+                let mut sh = vec![BoxShadow {
+                    color: gpui::Hsla::from(rgba(0x0000001C)),
+                    offset: point(px(0.0), px(1.0)),
+                    blur_radius: px(2.5),
+                    spread_radius: px(0.0),
+                    inset: false,
+                }];
+                if tokens.control.accent_shadow.a > 0.01 {
+                    sh.push(BoxShadow {
+                        color: tokens.control.accent_shadow,
+                        offset: point(px(0.0), px(1.5)),
+                        blur_radius: px(4.5),
+                        spread_radius: px(-0.5),
+                        inset: false,
+                    });
+                }
+                let layer = interactive_glass_layer(
+                    corner_spec,
+                    tokens.control.accent_hi,
+                    tokens.control.accent,
+                    tokens.control.accent_hi.opacity(0.95),
+                    tokens.control.accent_hover,
+                    gpui::black().opacity(0.14),
+                    tokens.glass.platter_outer_rim,
+                    tokens.text.on_accent.opacity(if is_active { 0.55 } else { 0.35 }),
+                    tokens.text.on_accent.opacity(0.12),
+                    hairline,
+                    self.disabled,
+                );
+                (fg, sh, layer)
+            }
+            ButtonVariant::Secondary => {
+                let top = tokens.glass.platter_bg;
+                let bot = tokens.glass.platter_bg.opacity((tokens.glass.platter_bg.a * 0.90).max(0.20));
+                let hov_top = tokens.glass.platter_hover_bg;
+                let hov_bot = tokens.glass.platter_hover_bg.opacity((tokens.glass.platter_hover_bg.a * 0.92).max(0.25));
+                let layer = interactive_glass_layer(
+                    corner_spec,
+                    top,
+                    bot,
+                    hov_top,
+                    hov_bot,
+                    tokens.glass.platter_bottom_shade,
+                    tokens.glass.platter_outer_rim,
+                    tokens.glass.platter_specular_rim,
+                    tokens.glass.platter_specular_fade,
+                    hairline,
+                    self.disabled,
+                );
+                (tokens.text.primary, tokens.glass.platter_shadow.clone(), layer)
+            }
+            ButtonVariant::Tinted => {
+                let layer = interactive_glass_layer(
+                    corner_spec,
+                    tokens.control.accent_tinted_bg,
+                    tokens.control.accent_tinted_bg,
+                    tokens.control.accent_tinted_hover,
+                    tokens.control.accent_tinted_hover,
+                    gpui::transparent_black(),
+                    tokens.control.accent_tinted_rim,
+                    tokens.glass.platter_specular_rim.opacity(0.50),
+                    tokens.glass.platter_specular_fade,
+                    hairline,
+                    self.disabled,
+                );
+                (tokens.control.accent_tinted_text, Vec::new(), layer)
+            }
+            ButtonVariant::Ghost => {
+                let bg = if self.open || self.selected {
+                    tokens.control.fill_ghost_active
+                } else {
+                    gpui::transparent_black()
+                };
+                let layer = interactive_continuous_layer(
+                    corner_spec,
+                    bg,
+                    tokens.control.fill_ghost_hover,
+                    self.disabled,
+                    None,
+                    None,
+                );
+                (tokens.text.primary, Vec::new(), layer)
+            }
+            ButtonVariant::Destructive => {
+                let top_hi = gpui::Hsla {
+                    l: (tokens.control.destructive.l + 0.08).min(0.84),
+                    ..tokens.control.destructive
+                };
+                let sh = if is_active {
+                    vec![BoxShadow {
+                        color: tokens.control.destructive.opacity(0.24),
+                        offset: point(px(0.0), px(1.5)),
+                        blur_radius: px(4.5),
+                        spread_radius: px(-0.5),
+                        inset: false,
+                    }]
+                } else {
+                    Vec::new()
+                };
+                let layer = interactive_glass_layer(
+                    corner_spec,
+                    top_hi,
+                    tokens.control.destructive,
+                    top_hi,
+                    tokens.control.destructive_hover,
+                    gpui::black().opacity(0.14),
+                    tokens.glass.platter_outer_rim,
+                    tokens.text.on_accent.opacity(0.42),
+                    tokens.text.on_accent.opacity(0.08),
+                    hairline,
+                    self.disabled,
+                );
+                (tokens.text.on_accent, sh, layer)
+            }
+        };
+
+        let disabled_fg = tokens.text.disabled;
+        let footnote_sz = tokens.typography.footnote;
+        let hint_color =
+            if matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive)
+                && is_active
+            {
+                tokens.text.on_accent.opacity(0.76)
+            } else {
+                tokens.text.tertiary
+            };
+
+        let mut btn = gpui_base::Button::new(self.id)
+            .disabled(self.disabled)
+            .selected(self.selected || self.open)
+            .accessibility_label(self.label.clone())
+            .relative()
+            .h(height)
+            .px(h_pad)
+            .rounded(radius)
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .gap(px(5.0))
+            .text_color(fg)
+            .text_size(font_sz)
+            .line_height(relative(1.0))
+            .font_weight(match self.variant {
+                ButtonVariant::Primary | ButtonVariant::Tinted | ButtonVariant::Destructive => {
+                    FontWeight::MEDIUM
+                }
+                _ => FontWeight::NORMAL,
+            })
+            .when(self.full_width, |s| s.w_full())
+            .when(!shadows.is_empty(), |s| s.shadow(shadows))
+            // Keep GPUI hover/active reactivity engaged so the continuous canvas repaints on hover.
+            .hover(|s| s)
+            .active(|s| s.opacity(0.88))
+            .focus_visible(move |s| apply_focus_ring(s, &tokens))
+            .styles(move |st| st.disabled(move |d| d.opacity(0.38).text_color(disabled_fg)))
+            .child(bg_layer)
+            .when_some(self.leading_icon, |this, icon| {
+                this.child(div().relative().flex_shrink_0().child(icon))
+            })
+            .child(div().relative().child(self.label))
+            .when_some(self.shortcut_hint, |this, hint| {
+                this.child(
+                    div()
+                        .relative()
+                        .text_size(footnote_sz)
+                        .text_color(hint_color)
+                        .child(hint),
+                )
+            });
+
+        if let Some(handler) = self.on_click {
+            btn = btn.on_click(move |event, window, cx| handler(event, window, cx));
+        }
+
+        btn
+    }
+}

@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>半圆胶囊 vs 高阶连续圆角（G⁴）对比</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #ECECEC;
+      --card: #FFFFFF;
+      --card-border: rgba(0, 0, 0, 0.10);
+      --foreground: rgba(0, 0, 0, 0.85);
+      --muted-foreground: rgba(0, 0, 0, 0.52);
+      --primary: #007AFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #1A1A1A;
+        --card: #242424;
+        --card-border: rgba(255, 255, 255, 0.12);
+        --foreground: rgba(255, 255, 255, 0.88);
+        --muted-foreground: rgba(255, 255, 255, 0.55);
+        --primary: #0A84FF;
+      }
+    }
+    * { box-sizing: border-box; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+    body {
+      background: var(--background);
+      max-width: 1120px;
+      margin: 0 auto !important;
+      padding: 16px 20px !important;
+      font-family: "SF Pro Text", "SF Pro", "PingFang SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Noto Sans CJK SC", sans-serif;
+      font-kerning: normal;
+      font-optical-sizing: auto;
+      text-rendering: optimizeLegibility;
+      letter-spacing: -0.006em;
+    }
+    .font-mono { font-family: "SF Mono", "PingFang SC", Menlo, ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+    .cap-stage {
+      position: relative;
+      overflow: hidden;
+      border-radius: 10px;
+      background: rgba(128, 128, 132, 0.14);
+    }
+    .g4-card-rim {
+      position: absolute;
+      inset: 0;
+      margin: 0 !important;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 4;
+      overflow: visible;
+    }
+    .cap-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+    .cap-glass {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(18px) saturate(185%);
+      -webkit-backdrop-filter: blur(18px) saturate(185%);
+      font-weight: 500;
+      letter-spacing: -0.01em;
+    }
+    .cap-glass > span {
+      display: block;
+      line-height: 1;
+      text-box-trim: trim-both;
+      text-box-edge: cap alphabetic;
+    }
+    @supports not (text-box-trim: trim-both) {
+      .cap-glass > span { transform: translateY(-0.065em); }
+    }
+    .cap-rim {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 5;
+      overflow: visible;
+    }
+    .mode-pill {
+      padding: 3px 10px;
+      border-radius: 9999px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+  </style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0 select-none">
+  <div class="py-1.5 space-y-2.5 min-w-0">
+
+    <!-- Compact Single Control Row -->
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pb-2 border-b border-[var(--card-border)] text-xs">
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+          高度 <span id="h-val" class="font-mono tabular-nums text-[var(--foreground)] w-8">38pt</span>
+          <input id="in-h" type="range" min="22" max="54" value="38" class="w-20 accent-[var(--primary)] cursor-pointer" />
+        </label>
+        <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+          宽度 <span id="w-val" class="font-mono tabular-nums text-[var(--foreground)] w-9">136pt</span>
+          <input id="in-w" type="range" min="76" max="200" value="136" class="w-20 accent-[var(--primary)] cursor-pointer" />
+        </label>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-comb" class="mode-pill border border-[var(--card-border)] font-medium">曲率梳：开</button>
+        <button id="btn-mode" class="mode-pill border border-[var(--card-border)] font-medium">切换 4 合 1 叠影</button>
+      </div>
+    </div>
+
+    <!-- MODE A: 4-Up Side-by-Side Comparison -->
+    <div id="view-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+      <!-- Card 1 -->
+      <div class="rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-2.5 flex flex-col gap-2 min-w-0">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs font-semibold truncate">① G¹ 标准半圆</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)] shrink-0">0.50H</span>
+        </div>
+        <canvas id="cv-circ" class="w-full h-[106px] block"></canvas>
+        <div class="cap-stage h-[66px] flex items-center justify-center px-2">
+          <div id="btn-circ" class="cap-wrap"><div class="cap-glass text-xs"><span>存储</span></div></div>
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)] leading-snug">直边切点曲率<strong class="text-[var(--foreground)]">阶跃突变</strong>，高光带存在轻微折痕</div>
+      </div>
+
+      <!-- Card 2 -->
+      <div class="rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-2.5 flex flex-col gap-2 min-w-0">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs font-semibold truncate">② 单侧 G⁴ 胶囊（现用）</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)] shrink-0">β=22.5°</span>
+        </div>
+        <canvas id="cv-ui" class="w-full h-[106px] block"></canvas>
+        <div class="cap-stage h-[66px] flex items-center justify-center px-2">
+          <div id="btn-ui" class="cap-wrap"><div class="cap-glass text-xs"><span>存储</span></div></div>
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)] leading-snug">直边 G⁴ 渐进 + 135° 饱满圆鼻（<strong class="text-[var(--foreground)]">R=0.495H</strong>），大小尺寸皆圆润不发尖</div>
+      </div>
+
+      <!-- Card 3 -->
+      <div class="rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-2.5 flex flex-col gap-2 min-w-0">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs font-semibold truncate">③ 旧 4 角镜像（反例）</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)] shrink-0">0.33H</span>
+        </div>
+        <canvas id="cv-hw" class="w-full h-[106px] block"></canvas>
+        <div class="cap-stage h-[66px] flex items-center justify-center px-2">
+          <div id="btn-hw" class="cap-wrap"><div class="cap-glass text-xs"><span>存储</span></div></div>
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)] leading-snug">左右端点强制 κ=0 产生<strong class="text-[var(--foreground)]">竖直扁壁</strong>，小按钮易退化为圆角矩形</div>
+      </div>
+
+      <!-- Card 4 -->
+      <div class="rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-2.5 flex flex-col gap-2 min-w-0">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs font-semibold truncate">④ 过深 G⁴（旧 β=45°）</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)] shrink-0">dₓ=0.85H</span>
+        </div>
+        <canvas id="cv-drop" class="w-full h-[106px] block"></canvas>
+        <div class="cap-stage h-[66px] flex items-center justify-center px-2">
+          <div id="btn-drop" class="cap-wrap"><div class="cap-glass text-xs"><span>存储</span></div></div>
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)] leading-snug">斜坡退让过长、端弧仅 90°，小尺寸窄胶囊易显杏仁状发尖</div>
+      </div>
+    </div>
+
+    <!-- MODE B: 4-in-1 Overlay Silhouette Comparison -->
+    <div id="view-overlay" class="hidden rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-3 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-semibold">4 合 1 同框叠影（右侧放大对比直边切入点与端面曲率差异）</span>
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background:#8E8E93;"></span>① G¹ 半圆</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background:#007AFF;"></span>② 单侧 G⁴（现用 β=22.5°）</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background:#AF52DE;"></span>③ 旧 4 角镜像 0.33H</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background:#34C759;"></span>④ 过深 G⁴（旧 β=45°）</span>
+        </div>
+      </div>
+      <canvas id="cv-overlay" class="w-full h-[228px] block"></canvas>
+    </div>
+
+  </div>
+
+  <script>
+    // 8-point Gauss-Legendre quadrature for exact Apple G4 quintic curvature law
+    const GL_N = [-0.9602898564975363,-0.7966664774136267,-0.525532409916329,-0.1834346424956498,0.1834346424956498,0.525532409916329,0.7966664774136267,0.9602898564975363];
+    const GL_W = [0.1012285362903763,0.2223810344533745,0.3137066458778873,0.362683783378362,0.362683783378362,0.3137066458778873,0.2223810344533745,0.1012285362903763];
+    const UI_AF = 0.34890634;
+    const g4Th = (u, b) => { const u2 = u * u; return b * u2 * u2 * (5 - 6 * u + 2 * u2); };
+    const g4Pl = u => { const u2 = u * u; return u2 * u * (10 - 15 * u + 6 * u2); };
+    function intCS(a, b, beta) {
+      if (Math.abs(b - a) < 1e-12) return [0, 0];
+      const h = 0.5 * (b - a), m = 0.5 * (a + b); let sx = 0, sy = 0;
+      for (let i = 0; i < 8; i++) { const th = g4Th(m + h * GL_N[i], beta); sx += GL_W[i] * Math.cos(th); sy += GL_W[i] * Math.sin(th); }
+      return [sx * h, sy * h];
+    }
+    function sbRat(af) {
+      if (af >= 1 - 1e-9) return 1;
+      const b = (1 - af) * Math.PI / 4, [ix, iy] = intCS(0, 1, b);
+      return 2 * b * (ix + iy) + Math.cos(b) - Math.sin(b);
+    }
+
+    // Build exact top-right quarter polyline + curvature samples [(x, y, nx, ny, k)] for any of the 4 capsule families
+    function sampleQuarter(kind, W, H, off = 0) {
+      const hh = H * 0.5, hw = W * 0.5;
+      const pts = []; // from top straight join (x0, off) -> right midpoint (W - off, hh)
+
+      if (kind === 'circ') {
+        const R = Math.max(hh - off, 0.5), cx = W - hh, cy = hh, N = 36;
+        for (let i = 0; i <= N; i++) {
+          const th = (i / N) * (Math.PI / 2);
+          pts.push([cx + R * Math.sin(th), cy - R * Math.cos(th), -Math.sin(th), Math.cos(th), 1 / hh]);
+        }
+        return pts;
+      }
+
+      if (kind === 'hw') {
+        // Legacy 4-corner mirrored 0.33H capsule (counter-example: forces κ=0 at 90° vertical ends!)
+        const af = UI_AF;
+        const rat = sbRat(af);
+        const R = Math.min(hh, hw) / rat;
+        const beta = (1 - af) * Math.PI / 4;
+        const arcA = Math.PI / 2 - 2 * beta;
+        const tl = 2 * beta * R;
+        const sb = R * rat;
+        const [, iy0] = beta > 1e-9 ? intCS(0, 1, beta) : [0, 0];
+        const aci = tl * iy0 + R * Math.cos(beta);
+        const N = 16;
+
+        for (let i = 0; i <= N; i++) {
+          const u = i / N, [ix, iy] = intCS(0, u, beta), th = g4Th(u, beta);
+          const lx = W - sb + tl * ix - off * Math.sin(th);
+          const ly = tl * iy + off * Math.cos(th);
+          pts.push([lx, ly, -Math.sin(th), Math.cos(th), g4Pl(u) / R]);
+        }
+        if (arcA > 1e-5) {
+          const Re = Math.max(R - off, 0.2), cx = W - aci, cy = aci, M = 12;
+          for (let i = 1; i < M; i++) {
+            const th = beta + (i / M) * arcA;
+            pts.push([cx + Re * Math.sin(th), cy - Re * Math.cos(th), -Math.sin(th), Math.cos(th), 1 / R]);
+          }
+        }
+        for (let i = N; i >= 0; i--) {
+          const u = i / N, [ix, iy] = intCS(0, u, beta), th = g4Th(u, beta);
+          const mth = Math.PI / 2 - th;
+          const lx = W - (tl * iy + off * Math.cos(th));
+          const ly = sb - (tl * ix - off * Math.sin(th));
+          pts.push([lx, ly, -Math.sin(mth), Math.cos(mth), g4Pl(u) / R]);
+        }
+        return pts;
+      }
+
+      // kind === 'ui' (Balanced Apple Single-Sided G4 Capsule β=22.5°) or kind === 'drop' (Deep G4 β=45°):
+      // Smooth 0 -> beta quintic G4 lead-in + plump rounded nose cap beta -> pi/2 (ZERO vertical flat wall!)
+      let beta = kind === 'ui' ? Math.PI / 8 : Math.PI / 4;
+      const calcDxDy = b => {
+        const [ix, iy] = intCS(0, 1, b);
+        const dx = 2 * b * ix + (1 - Math.sin(b));
+        const dy = 2 * b * iy + Math.cos(b);
+        return [dx, dy];
+      };
+      // Clamp beta if W is narrow so left & right transitions never cross
+      let [dx0, dy0] = calcDxDy(beta);
+      if (hh * (dx0 / dy0) > hw) {
+        let lo = 0, hi = beta;
+        for (let i = 0; i < 18; i++) {
+          const m = 0.5 * (lo + hi);
+          const [dxm, dym] = calcDxDy(m);
+          if (hh * (dxm / dym) > hw) hi = m; else lo = m;
+        }
+        beta = lo;
+        [dx0, dy0] = calcDxDy(beta);
+      }
+      const R = hh / dy0;
+      const sbX = R * dx0;
+      const tl = 2 * beta * R;
+      const N = 22;
+      for (let i = 0; i <= N; i++) {
+        const u = i / N, [ix, iy] = intCS(0, u, beta), th = g4Th(u, beta);
+        const lx = W - sbX + tl * ix - off * Math.sin(th);
+        const ly = tl * iy + off * Math.cos(th);
+        pts.push([lx, ly, -Math.sin(th), Math.cos(th), g4Pl(u) / R]);
+      }
+      const [, iy1] = intCS(0, 1, beta);
+      const cx = W - R, cy = tl * iy1 + R * Math.cos(beta);
+      const Re = Math.max(R - off, 0.2), M = 14;
+      for (let i = 1; i <= M; i++) {
+        const th = beta + (i / M) * (Math.PI / 2 - beta);
+        pts.push([cx + Re * Math.sin(th), cy - Re * Math.cos(th), -Math.sin(th), Math.cos(th), 1 / R]);
+      }
+      return pts;
+    }
+
+    // Build closed SVG path around all 4 quadrants from top-right quarter points
+    function buildCapsulePath(kind, W, H, off = 0) {
+      const q = sampleQuarter(kind, W, H, off);
+      const all = [];
+      // Top-right (left -> right-mid)
+      for (const p of q) all.push([p[0], p[1]]);
+      // Bottom-right (right-mid -> bottom)
+      for (let i = q.length - 1; i >= 0; i--) all.push([q[i][0], H - q[i][1]]);
+      // Bottom-left (bottom -> left-mid)
+      for (const p of q) all.push([W - p[0], H - p[1]]);
+      // Top-left (left-mid -> top)
+      for (let i = q.length - 1; i >= 0; i--) all.push([W - q[i][0], q[i][1]]);
+
+      let d = `M ${all[0][0].toFixed(2)} ${all[0][1].toFixed(2)}`;
+      for (let i = 1; i < all.length; i++) d += ` L ${all[i][0].toFixed(2)} ${all[i][1].toFixed(2)}`;
+      return d + ' Z';
+    }
+
+    const state = { h: 38, w: 136, comb: true, overlay: false };
+
+    function isDarkTheme() {
+      const cls = document.documentElement.classList;
+      if (cls.contains('dark')) return true;
+      if (cls.contains('light')) return false;
+      const fg = getComputedStyle(document.body).color;
+      const m = fg.match(/\d+/g);
+      if (m && m.length >= 3) return (Number(m[0]) + Number(m[1]) + Number(m[2])) / 3 > 140;
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+
+    function drawSingleCard(canvasId, kind, accentHex) {
+      const c = document.getElementById(canvasId);
+      if (!c) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = c.getBoundingClientRect();
+      if (rect.width < 10) return;
+      c.width = Math.round(rect.width * dpr);
+      c.height = Math.round(rect.height * dpr);
+      const ctx = c.getContext('2d');
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      const dark = isDarkTheme();
+      // Zoomed view focusing on right end + top straight join so curvature jump is unmistakable
+      const scale = Math.min((rect.width - 26) / state.w, (rect.height - 26) / state.h, 1.55);
+      const sw = state.w * scale, sh = state.h * scale;
+      const ox = (rect.width - sw) * 0.5, oy = (rect.height - sh) * 0.5;
+
+      ctx.save();
+      ctx.translate(ox, oy);
+
+      const d = buildCapsulePath(kind, sw, sh, 0);
+      ctx.fillStyle = dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.035)';
+      ctx.fill(new Path2D(d));
+
+      // Draw curvature comb along top-right & bottom-right right cap + straight lead-in
+      if (state.comb) {
+        const q = sampleQuarter(kind, sw, sh, 0);
+        const combScale = Math.min(sh * 0.36, 17);
+        const maxK = 2.0 / sh; // reference semicircle curvature
+        const drawQComb = (mirrorY) => {
+          ctx.strokeStyle = accentHex;
+          ctx.lineWidth = 0.85;
+          ctx.globalAlpha = 0.38;
+          ctx.beginPath();
+          q.forEach(([x, y, nx, ny, k], i) => {
+            if (i % 2 === 0) {
+              const py = mirrorY ? sh - y : y;
+              const pny = mirrorY ? -ny : ny;
+              const len = Math.min((k / maxK) * combScale, sh * 0.44);
+              ctx.moveTo(x, py);
+              ctx.lineTo(x + nx * len, py + pny * len);
+            }
+          });
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.95;
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          q.forEach(([x, y, nx, ny, k], i) => {
+            const py = mirrorY ? sh - y : y;
+            const pny = mirrorY ? -ny : ny;
+            const len = Math.min((k / maxK) * combScale, sh * 0.44);
+            if (i === 0) ctx.moveTo(x + nx * len, py + pny * len);
+            else ctx.lineTo(x + nx * len, py + pny * len);
+          });
+          ctx.stroke();
+        };
+        drawQComb(false);
+        drawQComb(true);
+
+        // Highlight the G1 curvature step jump on circular capsule
+        if (kind === 'circ') {
+          const [jx, jy] = q[0];
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#FF3B30';
+          ctx.beginPath(); ctx.arc(jx, jy, 2.6, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(jx, sh - jy, 2.6, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      // Main silhouette stroke
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.88)' : 'rgba(0,0,0,0.84)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke(new Path2D(d));
+      ctx.restore();
+    }
+
+    let rimUid = 0;
+    function paintGlassSpecimen(wrapId, kind) {
+      const wrap = document.getElementById(wrapId);
+      if (!wrap) return;
+      const dark = isDarkTheme();
+      const bw = Math.min(state.w, 152), bh = Math.min(state.h, 48);
+      wrap.style.width = `${bw}px`;
+      wrap.style.height = `${bh}px`;
+
+      const glass = wrap.querySelector('.cap-glass');
+      const dClip = buildCapsulePath(kind, bw, bh, 0);
+      const maskSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${bw}" height="${bh}" viewBox="0 0 ${bw} ${bh}"><path d="${dClip}" fill="#fff"/></svg>`;
+      const maskUrl = `url("data:image/svg+xml,${encodeURIComponent(maskSvg)}")`;
+      glass.style.borderRadius = `${(bh * 0.5).toFixed(1)}px`;
+      glass.style.overflow = 'hidden';
+      glass.style.clipPath = '';
+      glass.style.webkitMaskImage = maskUrl;
+      glass.style.maskImage = maskUrl;
+      glass.style.webkitMaskSize = '100% 100%';
+      glass.style.maskSize = '100% 100%';
+      glass.style.webkitMaskRepeat = 'no-repeat';
+      glass.style.maskRepeat = 'no-repeat';
+      glass.style.background = dark
+        ? 'rgba(255, 255, 255, 0.14)'
+        : 'rgba(255, 255, 255, 0.86)';
+      glass.style.color = dark ? 'rgba(255,255,255,0.90)' : 'rgba(0,0,0,0.85)';
+
+      let svg = wrap.querySelector('svg.cap-rim');
+      if (!svg) {
+        svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'cap-rim');
+        wrap.appendChild(svg);
+      }
+      svg.setAttribute('viewBox', `0 0 ${bw} ${bh}`);
+      const dOut = buildCapsulePath(kind, bw, bh, 0.45);
+      const dIn = buildCapsulePath(kind, bw, bh, 1.15);
+      const oCol = dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.14)';
+      const iCol = dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.68)';
+      svg.innerHTML = `<path d="${dOut}" fill="none" stroke="${oCol}" stroke-width="0.75"/><path d="${dIn}" fill="none" stroke="${iCol}" stroke-width="0.8"/>`;
+    }
+
+    function drawOverlay() {
+      const c = document.getElementById('cv-overlay');
+      if (!c) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = c.getBoundingClientRect();
+      if (rect.width < 10) return;
+      c.width = Math.round(rect.width * dpr);
+      c.height = Math.round(rect.height * dpr);
+      const ctx = c.getContext('2d');
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      const dark = isDarkTheme();
+      const series = [
+        ['circ', '#8E8E93', [4, 3], 1.5],
+        ['ui',   '#007AFF', [],     2.0],
+        ['hw',   '#AF52DE', [],     1.7],
+        ['drop', '#34C759', [],     1.7],
+      ];
+
+      // Left half: Full capsule overlay
+      const leftW = rect.width * 0.56;
+      const s1 = Math.min((leftW - 36) / state.w, (rect.height - 44) / state.h, 2.4);
+      const sw1 = state.w * s1, sh1 = state.h * s1;
+      ctx.save();
+      ctx.translate((leftW - sw1) * 0.5, (rect.height - sh1) * 0.5);
+      // Bounding box reference
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0, 0, sw1, sh1);
+      for (const [k, col, dash, lw] of series) {
+        ctx.setLineDash(dash);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        ctx.stroke(new Path2D(buildCapsulePath(k, sw1, sh1, 0)));
+      }
+      ctx.restore();
+
+      // Divider
+      ctx.setLineDash([]);
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.10)';
+      ctx.beginPath(); ctx.moveTo(leftW, 10); ctx.lineTo(leftW, rect.height - 10); ctx.stroke();
+
+      // Right half: 3.4x Magnified Top-Right Quarter Corner Overlay
+      const rightX = leftW + 14, rightW = rect.width - rightX - 14;
+      const s2 = Math.min(rightW / (state.w * 0.58), (rect.height - 32) / (state.h * 0.58));
+      const sw2 = state.w * s2, sh2 = state.h * s2;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(rightX, 8, rightW, rect.height - 16); ctx.clip();
+      ctx.translate(rightX + rightW - sw2 - 12, 22);
+      // Reference corner bounding guides
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0, 0, sw2, sh2);
+      for (const [k, col, dash, lw] of series) {
+        ctx.setLineDash(dash);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw + 0.4;
+        ctx.stroke(new Path2D(buildCapsulePath(k, sw2, sh2, 0)));
+      }
+      ctx.restore();
+    }
+
+    function g4RectPath(w, h, rawR, off = 0) {
+      const hm = 0.5 * Math.min(w, h);
+      let r = Math.min(rawR, hm), af = UI_AF, rat = sbRat(af);
+      if (r * rat > hm && r > 1e-6) {
+        let lo = af, hi = 1, mr = Math.max(hm / r, 1);
+        for (let i = 0; i < 16; i++) { const m = 0.5 * (lo + hi); if (sbRat(m) > mr) lo = m; else hi = m; }
+        af = hi; rat = sbRat(af);
+      }
+      if (off >= r - 1e-3) r = 0;
+      const beta = (1 - af) * Math.PI / 4, arcA = Math.PI / 2 - 2 * beta, tl = 2 * beta * r, sb = r * rat;
+      const [, iy0] = beta > 1e-9 ? intCS(0, 1, beta) : [0, 0], aci = tl * iy0 + r * Math.cos(beta);
+      const segs = [], fh = [], start = r <= 1e-4 ? [off, off] : [sb, off];
+      if (r > 1e-4 && beta > 1e-6) {
+        let ix = 0, iy = 0, pu = 0, pp = start, pv = [-tl, 0];
+        for (let s = 1; s <= 4; s++) {
+          const nu = s * 0.25, [dx, dy] = intCS(pu, nu, beta); ix += dx; iy += dy;
+          const th = g4Th(nu, beta), np = [sb - (tl * ix - off * Math.sin(th)), tl * iy + off * Math.cos(th)];
+          const sp = tl * (1 - off * g4Pl(nu) / r), nv = [-sp * Math.cos(th), sp * Math.sin(th)];
+          const c1 = [pp[0] + 0.25 / 3 * pv[0], pp[1] + 0.25 / 3 * pv[1]], c2 = [np[0] - 0.25 / 3 * nv[0], np[1] - 0.25 / 3 * nv[1]];
+          fh.push([pp, c1, c2, np]); segs.push([c1, c2, np]); pu = nu; pp = np; pv = nv;
+        }
+      }
+      if (r > 1e-4 && arcA > 1e-6) {
+        const re = Math.max(r - off, 0), t0 = beta, t1 = Math.PI / 2 - beta, hd = (4 / 3) * Math.tan(arcA / 4) * re;
+        const p0 = [aci - re * Math.sin(t0), aci - re * Math.cos(t0)], p1 = [aci - re * Math.sin(t1), aci - re * Math.cos(t1)];
+        segs.push([[p0[0] - hd * Math.cos(t0), p0[1] + hd * Math.sin(t0)], [p1[0] + hd * Math.cos(t1), p1[1] - hd * Math.sin(t1)], p1]);
+      }
+      for (let i = fh.length - 1; i >= 0; i--) { const [p0, c1, c2] = fh[i]; segs.push([[c2[1], c2[0]], [c1[1], c1[0]], [p0[1], p0[0]]]); }
+      const mc = (c, [x, y]) => c === 0 ? [w - x, y] : c === 1 ? [w - y, h - x] : c === 2 ? [x, h - y] : [y, x];
+      const f = ([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+      let d = `M ${f(mc(0, start))}`;
+      for (let c = 0; c < 4; c++) { if (c > 0) d += ` L ${f(mc(c, start))}`; for (const [c1, c2, e] of segs) d += ` C ${f(mc(c, c1))}, ${f(mc(c, c2))}, ${f(mc(c, e))}`; }
+      return d + ' Z';
+    }
+
+    function paintG4Chrome() {
+      const dark = isDarkTheme();
+      const col = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.11)';
+      document.querySelectorAll('#view-grid > div, #view-overlay').forEach(card => {
+        const w = card.offsetWidth, h = card.offsetHeight;
+        if (w < 10 || h < 10) return;
+        card.style.position = 'relative';
+        card.style.borderColor = 'transparent';
+        card.style.clipPath = `path('${g4RectPath(w, h, 12, 0)}')`;
+        let rim = card.querySelector(':scope > svg.g4-card-rim');
+        if (!rim) { rim = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); rim.setAttribute('class', 'g4-card-rim'); card.appendChild(rim); }
+        rim.setAttribute('viewBox', `0 0 ${w.toFixed(2)} ${h.toFixed(2)}`);
+        rim.innerHTML = `<path d="${g4RectPath(w, h, 12, 0.5)}" fill="none" stroke="${col}" stroke-width="0.9"/>`;
+      });
+      document.querySelectorAll('.cap-stage').forEach(st => {
+        const w = st.offsetWidth, h = st.offsetHeight;
+        if (w < 10 || h < 10) return;
+        st.style.clipPath = `path('${g4RectPath(w, h, 10, 0)}')`;
+      });
+      document.querySelectorAll('.mode-pill').forEach(btn => {
+        const w = btn.offsetWidth, h = btn.offsetHeight;
+        if (w < 10 || h < 10) return;
+        btn.style.position = 'relative';
+        btn.style.borderColor = 'transparent';
+        btn.style.clipPath = `path('${buildCapsulePath('ui', w, h, 0)}')`;
+        let rim = btn.querySelector(':scope > svg.g4-card-rim');
+        if (!rim) { rim = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); rim.setAttribute('class', 'g4-card-rim'); btn.appendChild(rim); }
+        rim.setAttribute('viewBox', `0 0 ${w.toFixed(2)} ${h.toFixed(2)}`);
+        rim.innerHTML = `<path d="${buildCapsulePath('ui', w, h, 0.5)}" fill="none" stroke="${col}" stroke-width="0.9"/>`;
+      });
+    }
+
+    function drawAll() {
+      document.getElementById('h-val').textContent = `${state.h}pt`;
+      document.getElementById('w-val').textContent = `${state.w}pt`;
+      document.getElementById('btn-comb').textContent = `曲率梳：${state.comb ? '开' : '关'}`;
+      document.getElementById('btn-mode').textContent = state.overlay ? '返回 4 联对比' : '切换 4 合 1 叠影';
+      document.getElementById('view-grid').classList.toggle('hidden', state.overlay);
+      document.getElementById('view-overlay').classList.toggle('hidden', !state.overlay);
+
+      if (state.overlay) {
+        requestAnimationFrame(() => { drawOverlay(); paintG4Chrome(); });
+      } else {
+        requestAnimationFrame(() => {
+          drawSingleCard('cv-circ', 'circ', '#FF3B30');
+          drawSingleCard('cv-ui',   'ui',   '#007AFF');
+          drawSingleCard('cv-hw',   'hw',   '#AF52DE');
+          drawSingleCard('cv-drop', 'drop', '#34C759');
+          paintGlassSpecimen('btn-circ', 'circ');
+          paintGlassSpecimen('btn-ui',   'ui');
+          paintGlassSpecimen('btn-hw',   'hw');
+          paintGlassSpecimen('btn-drop', 'drop');
+          paintG4Chrome();
+        });
+      }
+    }
+
+    document.getElementById('in-h').addEventListener('input', e => { state.h = Number(e.target.value); drawAll(); });
+    document.getElementById('in-w').addEventListener('input', e => { state.w = Number(e.target.value); drawAll(); });
+    document.getElementById('btn-comb').addEventListener('click', () => { state.comb = !state.comb; drawAll(); });
+    document.getElementById('btn-mode').addEventListener('click', () => { state.overlay = !state.overlay; drawAll(); });
+    window.addEventListener('themechange', drawAll);
+    window.addEventListener('resize', drawAll);
+    window.addEventListener('load', drawAll);
+    drawAll();
+    setTimeout(drawAll, 120);
+  </script>
+</body>
+</html>

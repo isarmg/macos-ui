@@ -1,0 +1,39 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! Single-page Component Gallery acceptance workbench (`apps/gallery`).
+//!
+//! Validates:
+//! - Windows 11 custom transparent titlebar, trailing controls & Snap Layouts
+//! - Windows 11 DWM Mica / Mica Alt / Acrylic / Opaque backdrop switching
+//! - Light / Dark / System appearance + real & simulated Window Inactive state
+//! - 100% / 125% / 150% DPI physical-pixel 1px hairline & concentric corner alignment
+//! - CJK + English sans-serif fallback, Chinese IME candidate box anchoring & Focus Ring
+//! - All 8 core tone-setting components (Titlebar, Sidebar, Button, SegmentedControl,
+//!   TextField, ListItem, Popover, Modal)
+
+mod app;
+
+use gpui::{AppContext, Bounds, WindowBounds, WindowOptions, px, size};
+use ui_platform::PlatformContext;
+
+fn main() {
+    gpui_kit::application().run(|cx| {
+        ui_kit::init(cx);
+        app::GalleryApp::install_menus(cx);
+
+        let platform = PlatformContext::global(cx);
+        let bounds = Bounds::centered(None, size(px(1160.0), px(760.0)), cx);
+
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(platform.titlebar_options(Some("macOS HIG Gallery — GPUI"))),
+            window_min_size: Some(size(px(860.0), px(560.0))),
+            ..Default::default()
+        };
+
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| app::GalleryApp::new(window, cx))
+        })
+        .detach();
+    });
+}

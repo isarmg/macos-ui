@@ -1,0 +1,35 @@
+name: Build Windows 11 EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Windows 11 Release EXEs (D3D11 + DWM Mica)
+        shell: pwsh
+        run: .\scripts\build-windows.ps1
+
+      - name: Upload Windows 11 EXE Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-ui-windows11-x64
+          path: |
+            dist/macos-ui-gallery.exe
+            dist/macos-ui-desktop.exe
+            dist/assets/fonts/
+          if-no-files-found: error
