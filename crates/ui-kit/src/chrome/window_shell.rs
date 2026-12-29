@@ -3,13 +3,149 @@
 //! with progressive top scroll-edge softening.
 
 use gpui::{
-    AnyElement, App, IntoElement, ParentElement, RenderOnce, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    AnyElement, App, AppContext, IntoElement, ParentElement, Pixels, RenderOnce, Styled, Window,
+    div, prelude::FluentBuilder, px,
 };
 use ui_platform::PlatformContext;
-use ui_theme::ActiveThemeExt;
+use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
 
-use crate::surface::{l0_backdrop, scroll_edge_overlay};
+use crate::surface::{ScrollEdgeStyle, continuous_layer, l0_backdrop, scroll_edge_overlay_styled};
+
+/// Reusable frameless Hardware G⁴ (`26pt` unmaximized / `0pt` maximized) outer window frame
+/// with clipped interior surface and single crisp physical-pixel outer hairline.
+///
+/// Eliminates boilerplate window-contour plumbing in consumer desktop apps.
+#[derive(IntoElement)]
+pub struct MacWindowFrame {
+    outer_radius: Pixels,
+    maximized: bool,
+    children: Vec<AnyElement>,
+}
+
+impl Default for MacWindowFrame {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MacWindowFrame {
+    pub fn new() -> Self {
+        Self {
+            outer_radius: px(26.0),
+            maximized: false,
+            children: Vec::new(),
+        }
+    }
+
+    pub fn outer_radius(mut self, radius: Pixels) -> Self {
+        self.outer_radius = radius;
+        self
+    }
+
+    pub fn maximized(mut self, maximized: bool) -> Self {
+        self.maximized = maximized;
+        self
+    }
+
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.children.push(child.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for MacWindowFrame {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let tokens = cx.theme_tokens().clone();
+        let grid = PhysicalPixelGrid::from_window(window);
+        let hairline = grid.hairline();
+        let platform = PlatformContext::global(cx);
+        let fonts = platform.font_stack();
+        let radius = if self.maximized || window.is_maximized() || window.is_fullscreen() {
+            px(0.0)
+        } else {
+            self.outer_radius
+        };
+        let outer_spec = tokens.corner(radius);
+        let mut frame = div()
+            .relative()
+            .size_full()
+            .rounded(radius)
+            .overflow_hidden()
+            .font(fonts.ui_font())
+            .text_size(tokens.typography.body)
+            .text_color(tokens.text.primary)
+            .child(continuous_layer(
+                outer_spec,
+                Some(tokens.surface.l1_content),
+                None,
+                None,
+            ));
+
+        for ch in self.children {
+            frame = frame.child(ch);
+        }
+
+        if f32::from(radius) > 0.0 {
+            frame = frame.child(continuous_layer(
+                outer_spec,
+                None,
+                Some((tokens.border.hairline, hairline)),
+                None,
+            ));
+        }
+
+        frame
+    }
+}
+
+/// Configuration for one-line frameless Hardware G⁴ window creation via [`open_mac_window`].
+#[derive(Debug, Clone)]
+pub struct MacWindowConfig {
+    pub width: Pixels,
+    pub height: Pixels,
+    pub min_width: Pixels,
+    pub min_height: Pixels,
+    pub title: gpui::SharedString,
+}
+
+impl Default for MacWindowConfig {
+    fn default() -> Self {
+        Self {
+            width: px(1120.0),
+            height: px(740.0),
+            min_width: px(760.0),
+            min_height: px(520.0),
+            title: "macOS UI".into(),
+        }
+    }
+}
+
+/// Opens a centered, transparent, frameless macOS 27 Hardware G⁴ window wrapped in
+/// `gpui_base::Root` (enabling `Modal`, `Popover`, `DatePicker`, `MultiSelect`, etc.)
+/// and automatically installs the OS-specific transparent custom frame.
+pub fn open_mac_window<V: gpui::Render + 'static>(
+    config: MacWindowConfig,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut gpui::Context<V>) -> V + 'static,
+) -> gpui::Task<gpui::Result<gpui::WindowHandle<gpui_base::Root>>> {
+    let bounds = gpui::Bounds::centered(None, gpui::size(config.width, config.height), cx);
+    let titlebar = PlatformContext::global(cx).titlebar_options(Some(config.title.as_ref()));
+    let options = gpui::WindowOptions {
+        window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+        window_min_size: Some(gpui::size(config.min_width, config.min_height)),
+        window_background: gpui::WindowBackgroundAppearance::Transparent,
+        titlebar: Some(titlebar),
+        window_decorations: Some(gpui::WindowDecorations::Client),
+        ..Default::default()
+    };
+    cx.open_window(options, move |window, cx| {
+        let is_dark = cx.theme_tokens().mode.is_dark();
+        let is_active = window.is_window_active();
+        PlatformContext::global(cx).apply_transparent_custom_frame(window, is_dark, is_active);
+        let view = cx.new(|cx| build(window, cx));
+        cx.new(|cx| gpui_base::Root::new(view, window, cx))
+    })
+}
 
 #[derive(IntoElement)]
 pub struct WindowShell {
@@ -17,6 +153,7 @@ pub struct WindowShell {
     sidebar: Option<AnyElement>,
     content: Option<AnyElement>,
     scroll_edge: bool,
+    scroll_edge_style: ScrollEdgeStyle,
 }
 
 impl Default for WindowShell {
@@ -31,7 +168,8 @@ impl WindowShell {
             titlebar: None,
             sidebar: None,
             content: None,
-            scroll_edge: true,
+            scroll_edge: false,
+            scroll_edge_style: ScrollEdgeStyle::Soft,
         }
     }
 
@@ -50,18 +188,26 @@ impl WindowShell {
         self
     }
 
-    /// Toggles the macOS 27 `.scrollEdgeEffectStyle(.soft)` progressive fade at the top of the content pane.
+    /// Toggles the macOS 27 `.scrollEdgeEffectStyle(...)` edge treatment at the top of the content pane.
     pub fn scroll_edge(mut self, enabled: bool) -> Self {
         self.scroll_edge = enabled;
+        self
+    }
+
+    /// Selects Apple 27 `ScrollEdgeStyle::Soft` (gradient fade) or `ScrollEdgeStyle::Hard` (hairline bar).
+    pub fn scroll_edge_style(mut self, style: ScrollEdgeStyle) -> Self {
+        self.scroll_edge_style = style;
         self
     }
 }
 
 impl RenderOnce for WindowShell {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = cx.theme_tokens().clone();
+        let hairline = PhysicalPixelGrid::from_window(window).hairline();
         let platform = PlatformContext::global(cx);
         let fonts = platform.font_stack();
+        let scroll_edge_style = self.scroll_edge_style;
 
         l0_backdrop(&tokens)
             .size_full()
@@ -88,7 +234,12 @@ impl RenderOnce for WindowShell {
                             .bg(tokens.surface.l1_content)
                             .when_some(self.content, |this, body| this.child(body))
                             .when(self.scroll_edge, |this| {
-                                this.child(scroll_edge_overlay(&tokens, px(18.0)))
+                                this.child(scroll_edge_overlay_styled(
+                                    &tokens,
+                                    px(18.0),
+                                    scroll_edge_style,
+                                    hairline,
+                                ))
                             }),
                     ),
             )

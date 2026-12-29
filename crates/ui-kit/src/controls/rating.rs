@@ -4,9 +4,11 @@ use std::rc::Rc;
 
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder, RenderOnce,
-    StatefulInteractiveElement, Styled, Window, canvas, div, point, px,
+    Styled, Window, canvas, div, point, px,
 };
 use ui_theme::ActiveThemeExt;
+
+use crate::focus::apply_focus_ring;
 
 type ChangeHandler = Rc<dyn Fn(u8, &mut Window, &mut App)>;
 
@@ -55,15 +57,18 @@ impl RenderOnce for RatingControl {
                 let is_filled = star <= self.value;
                 let cb = on_change.clone();
                 let star_id = ElementId::Name(format!("{}-star-{}", self.id, star).into());
+                let focus_tokens = tokens.clone();
 
-                let mut btn = div()
-                    .id(star_id)
+                let mut btn = gpui_base::Button::new(star_id)
+                    .accessibility_label(format!("{star} of {} stars", self.max))
                     .w(px(15.0))
                     .h(px(15.0))
+                    .rounded(px(4.0))
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_center()
+                    .focus_visible(move |s| apply_focus_ring(s, &focus_tokens))
                     .child(
                         canvas(
                             |_, _, _| (),

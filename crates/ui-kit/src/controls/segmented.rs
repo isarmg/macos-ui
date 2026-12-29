@@ -9,13 +9,14 @@
 use std::rc::Rc;
 
 use gpui::{
-    Animation, AnimationExt, App, Axis, ElementId, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::FluentBuilder, px,
+    Animation, AnimationExt, App, Axis, BoxShadow, ElementId, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, SharedString, Styled, Window, div, point, prelude::FluentBuilder,
+    px, rgba,
 };
 use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, MotionCurve, PhysicalPixelGrid, RadiusScale};
 
 use crate::focus::apply_focus_ring;
-use crate::surface::{continuous_layer, interactive_continuous_layer, liquid_glass_layer};
+use crate::surface::{continuous_layer, interactive_continuous_layer};
 
 #[derive(Clone)]
 pub struct SegmentItem {
@@ -100,8 +101,48 @@ impl RenderOnce for SegmentedControl {
         let on_change = self.on_change.clone();
         let anim_duration = tokens.motion.standard;
         let is_reduced = tokens.motion.reduced;
-        let div_h = grid.snap(metrics.height*0.45);
-        let thumb_shadow = tokens.glass.thumb_shadow.clone();
+        let div_h = grid.snap(metrics.height * 0.45);
+        // Official Apple macOS 27 `Segmented Controls` spec (`Apple macOS 27 UI Kit.sketch`):
+        // - Borderless recessed track well (`#000000 @ 0.08` Light / `#FFFFFF @ 0.08` Dark)
+        // - Clean flat lifted thumb (`#FFFFFF` Light / `#FFFFFF @ 0.16` Dark) with subtle
+        //   1-physical-pixel edge definition and whisper contact shadow (zero glossy gradients).
+        let is_dark = tokens.mode.is_dark();
+        let thumb_fill = if is_dark {
+            gpui::Hsla::from(rgba(0xFFFFFF29))
+        } else {
+            gpui::Hsla::from(rgba(0xFFFFFFFF))
+        };
+        let thumb_outer_rim = if is_dark {
+            gpui::Hsla::from(rgba(0xFFFFFF1C))
+        } else {
+            gpui::Hsla::from(rgba(0x00000012))
+        };
+        let thumb_shadow = if is_dark {
+            vec![BoxShadow {
+                color: gpui::Hsla::from(rgba(0x0000002E)),
+                offset: point(px(0.0), px(1.0)),
+                blur_radius: px(2.5),
+                spread_radius: px(0.0),
+                inset: false,
+            }]
+        } else {
+            vec![
+                BoxShadow {
+                    color: gpui::Hsla::from(rgba(0x00000014)),
+                    offset: point(px(0.0), px(0.5)),
+                    blur_radius: px(1.5),
+                    spread_radius: px(0.0),
+                    inset: false,
+                },
+                BoxShadow {
+                    color: gpui::Hsla::from(rgba(0x0000000F)),
+                    offset: point(px(0.0), px(1.5)),
+                    blur_radius: px(4.0),
+                    spread_radius: px(-0.5),
+                    inset: false,
+                },
+            ]
+        };
 
         let mut tabs = gpui_base::Tabs::new(self.id.clone())
             .axis(Axis::Horizontal)
@@ -115,7 +156,7 @@ impl RenderOnce for SegmentedControl {
             .child(continuous_layer(
                 track_spec,
                 Some(tokens.control.track_well),
-                Some((tokens.border.subtle, hairline)),
+                None,
                 None,
             ));
 
@@ -152,14 +193,11 @@ impl RenderOnce for SegmentedControl {
                 .when(!is_selected && !item.disabled, |s| s.hover(move |h| h.text_color(item_tokens.text.primary)))
                 .focus_visible(move |s| apply_focus_ring(s, &item_tokens))
                 .child(if is_selected {
-                    liquid_glass_layer(
+                    continuous_layer(
                         thumb_spec,
-                        tokens.glass.platter_bg,
-                        tokens.glass.platter_top_sheen,
-                        tokens.glass.platter_outer_rim,
-                        tokens.glass.platter_specular_rim,
-                        tokens.glass.platter_specular_fade,
-                        hairline,
+                        Some(thumb_fill),
+                        Some((thumb_outer_rim, hairline)),
+                        None,
                     )
                 } else {
                     interactive_continuous_layer(

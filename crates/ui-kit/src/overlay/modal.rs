@@ -1,21 +1,28 @@
-//! L2 elevated macOS 27 `Modal` / Alert Sheet backed by `gpui_base::Dialog` and `DialogHandle`.
+//! L2 elevated macOS 27 `Modal`, Window Sheet, and Stacked Alert backed by `gpui_base::Dialog`
+//! and `DialogHandle`.
 //!
 //! Inherits `gpui-base`'s focus trap, Escape/backdrop dismissal, and ARIA dialog semantics,
-//! styled with macOS 27 `24pt` G⁴ continuous Liquid Glass corners, optional leading `0.2237×S`
-//! G⁴ App Icon squircle, dual-corner 135°/315° specular rim, and restrained 180ms reveal motion.
+//! styled with macOS 27 `26pt` G⁴ continuous Liquid Glass corners, concentric OS 27 [`AppIcon`],
+//! dual-corner 135°/315° specular rim, and restrained 180ms reveal motion.
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Bounds, ElementId, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled,
-    Window, canvas, div, point, prelude::FluentBuilder, px, size,
+    Animation, AnimationExt, AnyElement, App, BorrowAppContext, ElementId, FocusHandle, Focusable,
+    FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
+    Styled, Window, div, prelude::FluentBuilder, px,
 };
 use ui_theme::{ActiveThemeExt, MotionCurve, PhysicalPixelGrid};
 
-use crate::surface::l2_elevated_panel;
+use crate::controls::{AppIcon, AppIconStyle, IconName};
+use crate::surface::{continuous_layer, l2_elevated_panel};
 
 pub use gpui_base::DialogHandle as ModalHandle;
 
 type ConfirmHandler = Box<dyn Fn(&mut Window, &mut App) -> bool>;
+
+enum ModalIcon {
+    Glyph(SharedString),
+    Symbol(IconName),
+}
 
 #[derive(IntoElement)]
 pub struct Modal {
@@ -23,13 +30,17 @@ pub struct Modal {
     handle: ModalHandle,
     title: SharedString,
     description: Option<SharedString>,
-    icon_glyph: Option<SharedString>,
+    icon: Option<ModalIcon>,
+    icon_style: AppIconStyle,
     width: Pixels,
     body: Option<AnyElement>,
     footer: Option<AnyElement>,
+    stacked_footer: bool,
+    sheet: bool,
     on_confirm: Option<ConfirmHandler>,
     initial_focus: Option<FocusHandle>,
     opaque_surface: bool,
+    backdrop_radius: Pixels,
 }
 
 impl Modal {
@@ -43,13 +54,17 @@ impl Modal {
             handle,
             title: title.into(),
             description: None,
-            icon_glyph: None,
+            icon: None,
+            icon_style: AppIconStyle::Light,
             width: px(400.0),
             body: None,
             footer: None,
+            stacked_footer: false,
+            sheet: false,
             on_confirm: None,
             initial_focus: None,
             opaque_surface: false,
+            backdrop_radius: px(0.0),
         }
     }
 
@@ -58,9 +73,39 @@ impl Modal {
         self
     }
 
-    /// Displays a macOS 27 `42×42px` G⁴ App Icon squircle (`0.2237×S`) beside the title & description.
+    /// Apple 27 Alerts naming alias (`Change log 27.0.0`: renamed `Description` to `Message`).
+    pub fn message(self, message: impl Into<SharedString>) -> Self {
+        self.description(message)
+    }
+
+    /// Displays a macOS 27 `42×42px` concentric OS 27 App Icon beside the title & description.
     pub fn icon(mut self, glyph: impl Into<SharedString>) -> Self {
-        self.icon_glyph = Some(glyph.into());
+        self.icon = Some(ModalIcon::Glyph(glyph.into()));
+        self
+    }
+
+    /// Displays a crisp vector [`IconName`] inside the concentric OS 27 [`AppIcon`].
+    pub fn icon_symbol(mut self, symbol: IconName) -> Self {
+        self.icon = Some(ModalIcon::Symbol(symbol));
+        self
+    }
+
+    /// Sets the OS 27 [`AppIconStyle`] (`Light`, `Dark`, or `Tinted`).
+    pub fn icon_style(mut self, style: AppIconStyle) -> Self {
+        self.icon_style = style;
+        self
+    }
+
+    /// Apple macOS 27 Window Sheet presentation: descends from the top edge of the host window
+    /// rather than floating centered in the viewport.
+    pub fn sheet(mut self, sheet: bool) -> Self {
+        self.sheet = sheet;
+        self
+    }
+
+    /// Apple macOS 27 Stacked Alert footer layout: lays out footer actions vertically at full width.
+    pub fn stacked_footer(mut self, stacked: bool) -> Self {
+        self.stacked_footer = stacked;
         self
     }
 
@@ -93,6 +138,13 @@ impl Modal {
         self
     }
 
+    /// Rounds the backdrop scrim with an Apple G⁴ continuous contour (for custom transparent G⁴
+    /// frameless windows so the dark scrim never paints outside the rounded outer window corners).
+    pub fn backdrop_radius(mut self, radius: Pixels) -> Self {
+        self.backdrop_radius = radius;
+        self
+    }
+
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(footer.into_any_element());
         self
@@ -106,16 +158,14 @@ impl RenderOnce for Modal {
             tokens.surface.l2_elevated.a = 1.0;
         }
         let grid = PhysicalPixelGrid::from_window(window);
-        let hairline = grid.hairline();
         // Snap padding and icon size to exact physical pixels for 0px drift at 125%/150% DPI.
         let modal_pad = grid.snap(px(12.0));
         let header_pad = grid.snap(px(4.0));
         let icon_inset = modal_pad + header_pad;
         let icon_size = grid.snap_even(px(42.0));
-        let icon_spec = tokens.corner(tokens.radius.modal).inset(icon_inset);
-        let icon_fill = tokens.control.accent;
-        let icon_outer_rim = tokens.glass.platter_outer_rim;
-        let icon_specular = tokens.text.on_accent.opacity(0.55);
+        let outer_spec = tokens.corner(tokens.radius.modal);
+        let stacked_footer = self.stacked_footer;
+        let is_sheet = self.sheet;
 
         let inner = div()
             .w(grid.snap(self.width))
@@ -131,64 +181,15 @@ impl RenderOnce for Modal {
                     .flex_row()
                     .items_start()
                     .gap(px(14.0))
-                    .when_some(self.icon_glyph, |row, glyph| {
-                        row.child(
-                            div()
-                                .relative()
-                                .w(icon_size)
-                                .h(icon_size)
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(tokens.typography.title2)
-                                .text_color(tokens.text.on_accent)
-                                .child(
-                                    canvas(
-                                        |_, _, _| (),
-                                        move |bounds, _, window, _| {
-                                            let outer_bounds = Bounds {
-                                                origin: point(
-                                                    bounds.origin.x - icon_inset,
-                                                    bounds.origin.y - icon_inset,
-                                                ),
-                                                size: size(
-                                                    bounds.size.width + icon_inset * 2.0,
-                                                    bounds.size.height + icon_inset * 2.0,
-                                                ),
-                                            };
-                                            if let Some(fill_path) =
-                                                icon_spec.build_fill_path(outer_bounds)
-                                            {
-                                                window.paint_path(fill_path, icon_fill);
-                                            }
-                                            if icon_outer_rim.a > 0.001
-                                                && let Some(rim_path) = icon_spec
-                                                    .build_stroke_path(outer_bounds, hairline)
-                                            {
-                                                window.paint_path(rim_path, icon_outer_rim);
-                                            }
-                                            if icon_specular.a > 0.001
-                                                && let Some(inner_path) = icon_spec
-                                                    .build_inset_stroke_path(
-                                                        outer_bounds,
-                                                        hairline,
-                                                        hairline,
-                                                    )
-                                            {
-                                                let a = (icon_specular.a * 0.38).min(0.65);
-                                                window.paint_path(
-                                                    inner_path,
-                                                    icon_specular.opacity(a),
-                                                );
-                                            }
-                                        },
-                                    )
-                                    .absolute()
-                                    .inset_0(),
-                                )
-                                .child(div().relative().child(glyph)),
-                        )
+                    .when_some(self.icon, |row, icon| {
+                        let app_icon = match icon {
+                            ModalIcon::Glyph(g) => AppIcon::glyph(g),
+                            ModalIcon::Symbol(sym) => AppIcon::new(sym),
+                        }
+                        .size(icon_size)
+                        .style(self.icon_style)
+                        .concentric_inset(outer_spec, icon_inset);
+                        row.child(app_icon)
                     })
                     .child(
                         div()
@@ -216,7 +217,15 @@ impl RenderOnce for Modal {
             )
             .when_some(self.body, |this, body| this.child(body))
             .when_some(self.footer, |this, footer| {
-                this.child(
+                this.child(if stacked_footer {
+                    div()
+                        .pt(px(2.0))
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(footer)
+                } else {
                     div()
                         .pt(px(2.0))
                         .flex()
@@ -224,48 +233,91 @@ impl RenderOnce for Modal {
                         .items_center()
                         .justify_end()
                         .gap(px(8.0))
-                        .child(footer),
-                )
+                        .child(footer)
+                })
             });
 
         // Block presses only inside the sheet. The rest of the viewport is the backdrop.
-        let sheet = l2_elevated_panel(&tokens, grid, tokens.radius.modal, inner).occlude();
+        let panel = l2_elevated_panel(&tokens, grid, tokens.radius.modal, inner).occlude();
 
         let animated_sheet = if tokens.motion.reduced {
-            sheet.into_any_element()
+            panel.into_any_element()
         } else {
             let anim_id = ElementId::Name(format!("{}-modal-reveal", self.id).into());
             div()
-                .child(sheet)
+                .child(panel)
                 .with_animation(
                     anim_id,
                     Animation::new(tokens.motion.gentle).with_easing(MotionCurve::eval_ease_out),
-                    |el, delta| el.opacity(0.2 + 0.8 * delta),
+                    move |el, delta| {
+                        let el = el.opacity(0.2 + 0.8 * delta);
+                        if is_sheet {
+                            el.mt(px(-14.0 * (1.0 - delta)))
+                        } else {
+                            el
+                        }
+                    },
                 )
                 .into_any_element()
         };
 
-        let backdrop = div().size_full().bg(tokens.surface.modal_scrim);
+        let backdrop = div()
+            .relative()
+            .size_full()
+            .occlude()
+            .when(self.backdrop_radius > px(0.5), |el| {
+                el.child(continuous_layer(
+                    tokens.corner(self.backdrop_radius),
+                    Some(tokens.surface.modal_scrim),
+                    None,
+                    None,
+                ))
+            })
+            .when(self.backdrop_radius <= px(0.5), |el| {
+                el.bg(tokens.surface.modal_scrim)
+            });
+
+        let previous = window.use_keyed_state(
+            ElementId::Name(format!("{}-previous-focus", self.id).into()),
+            cx,
+            |_, _| None::<FocusHandle>,
+        );
+        let dialog_focus = window
+            .use_keyed_state(
+                ElementId::Name(format!("{}-dialog-focus", self.id).into()),
+                cx,
+                |_, cx| cx.focus_handle(),
+            )
+            .read(cx)
+            .clone();
+        let focus_on_open = self.initial_focus.unwrap_or_else(|| dialog_focus.clone());
+        let layer_id: SharedString = format!("modal-{}", self.id).into();
 
         gpui_base::Dialog::new(cx)
             .handle(self.handle)
-            .when_some(self.initial_focus, |dialog, focus| {
-                let previous = window.use_keyed_state(
-                    ElementId::Name(format!("{}-previous-focus", self.id).into()),
-                    cx,
-                    |_, _| None::<FocusHandle>,
-                );
-                dialog.on_open_change(move |open, _, window, cx| {
-                    if open {
-                        let current = window.focused(cx);
-                        previous.update(cx, |slot, _| *slot = current);
-                        window.focus(&focus, cx);
-                    } else if let Some(handle) = previous.update(cx, |slot, _| slot.take()) {
+            .focus_handle(dialog_focus)
+            .on_open_change(move |open, _, window, cx| {
+                if open {
+                    if cx.try_global::<super::layer_stack::OverlayStack>().is_some() {
+                        cx.update_global::<super::layer_stack::OverlayStack, _>(|s, _| {
+                            s.push(layer_id.clone())
+                        });
+                    }
+                    let current = window.focused(cx);
+                    previous.update(cx, |slot, _| *slot = current);
+                    window.focus(&focus_on_open, cx);
+                } else {
+                    if cx.try_global::<super::layer_stack::OverlayStack>().is_some() {
+                        cx.update_global::<super::layer_stack::OverlayStack, _>(|s, _| {
+                            s.remove(&layer_id)
+                        });
+                    }
+                    if let Some(handle) = previous.update(cx, |slot, _| slot.take()) {
                         window.focus(&handle, cx);
                     } else {
                         window.blur(cx);
                     }
-                })
+                }
             })
             .accessibility_label(self.title)
             .when_some(self.on_confirm, |dialog, confirm| {
@@ -278,9 +330,243 @@ impl RenderOnce for Modal {
                 div()
                     .size_full()
                     .flex()
-                    .items_center()
                     .justify_center()
+                    .when(is_sheet, |s| s.items_start().pt(px(28.0)))
+                    .when(!is_sheet, |s| s.items_center())
                     .child(animated_sheet),
+            )
+    }
+}
+
+type SaveHandler = std::rc::Rc<dyn Fn(SharedString, SharedString, &mut Window, &mut App)>;
+type LocationChangeHandler = std::rc::Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
+
+/// Apple macOS 27 `SaveDialog` template (`Dialogs` → `Save Dialog Light | Dark`).
+///
+/// Built atop [`Modal::sheet(true)`] with standard Save As filename field, destination folder
+/// `PopUpButton`, expandable `DisclosureButton` details section, and Cancel / Save footer.
+#[derive(IntoElement)]
+pub struct SaveDialog {
+    id: ElementId,
+    handle: ModalHandle,
+    filename_state: gpui::Entity<gpui_base::input::InputState>,
+    locations: Vec<crate::controls::PopUpOption>,
+    selected_location: SharedString,
+    on_location_change: Option<LocationChangeHandler>,
+    on_save: Option<SaveHandler>,
+    backdrop_radius: Pixels,
+}
+
+impl SaveDialog {
+    pub fn new(
+        id: impl Into<ElementId>,
+        handle: ModalHandle,
+        filename_state: &gpui::Entity<gpui_base::input::InputState>,
+        locations: impl IntoIterator<Item = crate::controls::PopUpOption>,
+        selected_location: impl Into<SharedString>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            handle,
+            filename_state: filename_state.clone(),
+            locations: locations.into_iter().collect(),
+            selected_location: selected_location.into(),
+            on_location_change: None,
+            on_save: None,
+            backdrop_radius: px(0.0),
+        }
+    }
+
+    pub fn on_location_change(
+        mut self,
+        handler: impl Fn(SharedString, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_location_change = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    pub fn on_save(
+        mut self,
+        handler: impl Fn(SharedString, SharedString, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_save = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    pub fn backdrop_radius(mut self, radius: Pixels) -> Self {
+        self.backdrop_radius = radius;
+        self
+    }
+}
+
+impl RenderOnce for SaveDialog {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let tokens = cx.theme_tokens().clone();
+        let ctrl_h = ui_theme::ControlHeight::new(25).expect("25pt valid");
+        let cancel_handle = self.handle.clone();
+        let save_handle = self.handle.clone();
+        let loc_now = self.selected_location.clone();
+        let loc_for_save = self.selected_location.clone();
+        let fn_state_save = self.filename_state.clone();
+        let fn_state_enter = self.filename_state.clone();
+        let on_save_btn = self.on_save.clone();
+        let on_save_enter = self.on_save;
+        let loc_for_enter = self.selected_location.clone();
+
+        let expanded_state = window.use_keyed_state(
+            ElementId::Name(format!("{}-save-expanded", self.id).into()),
+            cx,
+            |_, _| false,
+        );
+        let expanded = *expanded_state.read(cx);
+        let exp_toggle = expanded_state.clone();
+
+        let mut popup = crate::controls::PopUpButton::new(
+            ElementId::Name(format!("{}-loc-popup", self.id).into()),
+            self.locations,
+            loc_now,
+            ctrl_h,
+        );
+        if let Some(cb) = self.on_location_change {
+            popup = popup.on_change(move |v, w, cx| cb(v, w, cx));
+        }
+
+        let body = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .w(px(64.0))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_size(tokens.typography.body_sm)
+                            .text_color(tokens.text.secondary)
+                            .child("存储为："),
+                    )
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            crate::controls::TextField::new(
+                                ElementId::Name(format!("{}-filename", self.id).into()),
+                                &self.filename_state,
+                                ctrl_h,
+                            )
+                            .clearable(true),
+                        ),
+                    )
+                    .child(
+                        crate::controls::DisclosureButton::new(
+                            ElementId::Name(format!("{}-save-disc", self.id).into()),
+                            expanded,
+                            ctrl_h,
+                        )
+                        .on_toggle(move |next, _, w, cx| {
+                            exp_toggle.update(cx, |e, cx| {
+                                *e = next;
+                                cx.notify();
+                            });
+                            w.refresh();
+                        }),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .w(px(64.0))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_size(tokens.typography.body_sm)
+                            .text_color(tokens.text.secondary)
+                            .child("位置："),
+                    )
+                    .child(div().flex_1().min_w_0().child(popup)),
+            )
+            .when(expanded, |col| {
+                let hairline = PhysicalPixelGrid::from_window(window).hairline();
+                let det_spec = tokens.corner(tokens.radius.card);
+                col.child(
+                    div()
+                        .relative()
+                        .ml(px(74.0))
+                        .p(px(10.0))
+                        .child(continuous_layer(
+                            det_spec,
+                            Some(tokens.group_box_fill()),
+                            Some((tokens.border.subtle, hairline)),
+                            None,
+                        ))
+                        .child(
+                            div()
+                                .relative()
+                                .text_size(tokens.typography.caption)
+                                .text_color(tokens.text.secondary)
+                                .child("扩展选项：自动保留硬件 G⁴ 矢量与 UTF-8 编码，覆盖同名文件前将提示确认。"),
+                        ),
+                )
+            });
+
+        let fn_focus = self.filename_state.focus_handle(cx);
+        Modal::new(self.id.clone(), self.handle, "存储文档")
+            .sheet(true)
+            .width(px(430.0))
+            .initial_focus(fn_focus)
+            .backdrop_radius(self.backdrop_radius)
+            .icon_symbol(IconName::Document)
+            .icon_style(AppIconStyle::Light)
+            .on_confirm(move |window, cx| {
+                if fn_state_enter.read(cx).is_composing() {
+                    return false;
+                }
+                if let Some(ref handler) = on_save_enter {
+                    let name = fn_state_enter.read(cx).value();
+                    handler(name, loc_for_enter.clone(), window, cx);
+                }
+                true
+            })
+            .body(body)
+            .footer(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(8.0))
+                    .child(
+                        crate::controls::Button::new(
+                            ElementId::Name(format!("{}-cancel", self.id).into()),
+                            "取消",
+                            ctrl_h,
+                        )
+                        .secondary()
+                        .on_click(move |_, w, cx| cancel_handle.close(w, cx)),
+                    )
+                    .child(
+                        crate::controls::Button::new(
+                            ElementId::Name(format!("{}-confirm", self.id).into()),
+                            "存储",
+                            ctrl_h,
+                        )
+                        .primary()
+                        .on_click(move |_, w, cx| {
+                            if let Some(ref handler) = on_save_btn {
+                                let name = fn_state_save.read(cx).value();
+                                handler(name, loc_for_save.clone(), w, cx);
+                            }
+                            save_handle.close(w, cx);
+                        }),
+                    ),
             )
     }
 }

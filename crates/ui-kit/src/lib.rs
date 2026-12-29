@@ -21,19 +21,38 @@ use ui_theme::ThemeState;
 pub use ui_theme::{ControlHeight, InvalidControlHeight};
 
 pub use chrome::{
-    Sidebar, SidebarGroup, SidebarItem, SidebarStyle, SplitPane, TabBar, TabBarItem, Titlebar,
-    TrafficLights, WindowControlsStyle, WindowShell,
+    FormAvatar, FormRow, FormSection, FormValidator, GroupBox, MAX_SIDEBAR_LEVEL, MacWindowConfig,
+    MacWindowFrame, MultiSplitPane, OverlayScrollbar, OverlayScrollbarAxis, OverlayScrollbarMode,
+    OverlayScrollbarPlacement, Sidebar, SidebarGroup, SidebarItem, SidebarStyle, SidebarTreeNode,
+    SplitPane, TabBar, TabBarItem, Titlebar, TitlebarStyle, ToolbarGroup, TrafficLights,
+    UtilityPanel, WindowControlsStyle, WindowShell, adjust_pane_ratios, open_mac_window,
+    reorder_slice,
 };
-pub use collection::{ListItem, PathBar, TableColumn, TableRow, TableView};
+pub use collection::{
+    Breadcrumb, BreadcrumbItem, ListItem, Pagination, PathBar, TableCellRenderer, TableColumn,
+    TableRow, TableView, TreeNode, TreeView, VirtualList, VirtualListScrollHandle,
+    VisibleTreeRow, apply_multi_select, flatten_visible_tree, pagination_slots,
+};
 pub use controls::{
-    Badge, BadgeVariant, Button, ButtonVariant, CapacityBar, Checkbox, CheckboxState, ColorWell,
-    ComboBox, Disclosure, FinderTagColor, PopUpButton, PopUpOption, ProgressBar, Radio,
-    RatingControl, SegmentItem, SegmentedControl, Separator, SeparatorOrientation, Slider, Spinner,
-    Stepper, StorageBar, StorageSegment, Switch, TagDot, TextField, TokenField,
+    Accordion, AccordionItem, AppIcon, AppIconStyle, ArrowButton, ArrowDirection, Badge,
+    BadgeVariant, Banner, BannerVariant, Button, ButtonVariant, Calendar, CalendarDate,
+    CalendarDateRange, CapacityBar, Checkbox, CheckboxState, CircularProgress, CircularSlider,
+    CodeBlock, ColorWell, ColorWheel, ComboBox, ControlSize, DatePicker, DateRangePicker,
+    Disclosure, DisclosureButton, DisclosureTriangle, EmptyState, FinderTagColor, Icon, IconName,
+    IconRenderingMode, IconWeight, ImageWell, MarkdownBlock, MarkdownView, MultiSelect,
+    MultiSelectOption, NumberField, PopUpButton, PopUpOption, ProgressBar, PullDownButton, Radio,
+    RatingControl, SecureField, SegmentItem, SegmentedControl, Separator, SeparatorOrientation,
+    Skeleton, Slider, Spinner, SplitButton, Stepper, StorageBar, StorageSegment, SvgIcon, Switch,
+    TagDot, TextArea, TextField, TextareaState, TimeOfDay, TimePicker, TokenField, TokenKind,
+    format_hex_rgb, format_number, parse_markdown_blocks, parse_number, step_number,
+    tokenize_code_line,
 };
 pub use overlay::{
-    MenuEntry, MenuItem, MenuList, Modal, ModalHandle, Popover, PopoverAnchor, ToastBanner,
+    CommandItem, CommandPalette, ContextMenu, MenuEntry, MenuItem, MenuItemState, MenuList, Modal,
+    ModalHandle, NotificationStack, OverlayStack, Popover, PopoverAnchor, PopoverSurfaceStyle,
+    SaveDialog, ToastAction, ToastBanner, Tooltip, filter_commands,
 };
+pub use surface::ScrollEdgeStyle;
 
 /// Initializes `ui-platform`, registers portable fonts and optional application fonts,
 /// and initializes `gpui-base` and `ui-theme` global infrastructure.
@@ -48,8 +67,12 @@ pub fn init(cx: &mut App) {
 pub fn init_with_fonts(cx: &mut App, embedded_fonts: Vec<Cow<'static, [u8]>>) {
     PlatformContext::install_default(cx);
     ui_platform::register_portable_fonts(cx);
-    ui_platform::register_embedded_fonts(embedded_fonts, cx);
-    ui_platform::register_apple_fonts(cx);
+    let embedded_count = ui_platform::register_embedded_fonts(embedded_fonts, cx);
+    let disk_apple_count = ui_platform::register_apple_fonts(cx);
+    if embedded_count > 0 || disk_apple_count > 0 {
+        PlatformContext::use_apple_font_stack(cx);
+    }
     gpui_base::init(cx);
     ThemeState::init(cx);
+    OverlayStack::init(cx);
 }

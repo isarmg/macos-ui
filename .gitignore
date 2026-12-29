@@ -7,3 +7,8 @@
 /assets/fonts/*.ttf
 /assets/fonts/*.ttc
 /assets/fonts/*.woff2
+
+# Local Apple design reference kits & disk images
+*.fig
+*.dmg
+*.sketch

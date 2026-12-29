@@ -40,7 +40,7 @@ impl SidebarSection {
             Self::Controls => "22–28px 紧凑密度控件与 150ms 滑块微动效",
             Self::InputsAndIme => "中英文无衬线回退、中文 IME 候选框与 Focus Ring",
             Self::ListsAndScroll => "Active 蓝 / Inactive 灰选中态与触控板/滚轮滚动",
-            Self::Overlays => "L2 微高光内描边悬浮层、锚定翻转与焦点陷阱",
+            Self::Overlays => "L2 纯硬件 G⁴ 悬浮层、锚定翻转与焦点陷阱",
             Self::DpiAndHairline => "100% / 125% / 150% 物理像素 1px 发丝线与同心圆角",
         }
     }
@@ -70,14 +70,14 @@ impl Default for AppState {
             DocumentItem {
                 id: 1,
                 title: "Design Tokens — Apple HIG 语义色板".into(),
-                subtitle: "Light / Dark / Inactive 三维正交解析，自动适配 Mica 透出与失焦降饱和".into(),
+                subtitle: "Light / Dark / Inactive 三维正交解析，纯净平铺底板与失焦降饱和".into(),
                 badge: "L0/L1/L2".into(),
             },
             DocumentItem {
                 id: 2,
-                title: "Windows 11 Custom Titlebar & Snap Layouts".into(),
-                subtitle: "右上角原生命中测试控制区与 DWMWA_SYSTEMBACKDROP_TYPE Mica 材质".into(),
-                badge: "Win11".into(),
+                title: "Frameless Pure Hardware G⁴ Window".into(),
+                subtitle: "透明无框纯硬件 G⁴ (1.8243R) 窗口轮廓与同心悬浮液态玻璃侧栏".into(),
+                badge: "G⁴ 1.82R".into(),
             },
             DocumentItem {
                 id: 3,
@@ -88,13 +88,13 @@ impl Default for AppState {
             DocumentItem {
                 id: 4,
                 title: "Apple 统一字体栈与中文 IME 候选框".into(),
-                subtitle: "内嵌开源字体与统一中文回退策略、输入法预编辑态".into(),
+                subtitle: "内嵌 Apple SF Pro / SF Mono 字体栈与中文 IME 预编辑态精准对齐".into(),
                 badge: "IME".into(),
             },
             DocumentItem {
                 id: 5,
-                title: "Concentric Corner Radius — 严格同心圆角".into(),
-                subtitle: "R_inner = max(0, R_outer - inset) 消除嵌套容器月牙形缝隙".into(),
+                title: "Concentric Corner Radius — 法向等距同心圆角".into(),
+                subtitle: "严格法向内偏 C_in(u) = C(u) + t·N_in(u)，全角度壁厚零畸变".into(),
                 badge: "Geometry".into(),
             },
             DocumentItem {
@@ -111,9 +111,9 @@ impl Default for AppState {
             },
             DocumentItem {
                 id: 8,
-                title: "Cross-Platform Evolution — 迈向 macOS".into(),
-                subtitle: "隔离在 ui-platform 中的交通灯安全区、Vibrancy 与原生顶部菜单栏".into(),
-                badge: "Phase 2".into(),
+                title: "Cross-Platform Architecture — 平台抽象隔离".into(),
+                subtitle: "隔离在 ui-platform 中的红绿灯控制区、快捷键映射与原生菜单栏".into(),
+                badge: "Platform".into(),
             },
         ];
         Self {
@@ -210,7 +210,7 @@ mod tests {
     #[test]
     fn search_filters_case_insensitively() {
         let mut state = AppState::default();
-        state.dispatch(AppCommand::SetSearchQuery("mica".into()));
+        state.dispatch(AppCommand::SetSearchQuery("apple".into()));
         let hits = state.filtered_documents();
         assert_eq!(hits.len(), 2);
     }

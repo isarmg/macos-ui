@@ -69,15 +69,21 @@ impl PhysicalPixelGrid {
     }
 
     /// Ceil to an even physical-pixel envelope; positive content never clips.
+    /// Uses f64 with tiny ULP tolerance so re-snapping an already-snapped value stays idempotent at 175% DPI.
     pub fn snap_even_ceil(self, logical: Pixels) -> Pixels {
-        let v: f32 = logical.into();
-        px(((v * self.scale_factor * 0.5).ceil() * 2.0).max(0.0) / self.scale_factor)
+        let v = f32::from(logical) as f64;
+        let s = self.scale_factor as f64;
+        let half_phys = ((v * s * 0.5) - 1e-4).ceil().max(0.0);
+        px(((half_phys * 2.0) / s) as f32)
     }
 
     /// Snaps upwards so borders/containers never round down below the requested size.
+    /// Uses f64 with tiny ULP tolerance so re-snapping an already-snapped value stays idempotent at 175% DPI.
     pub fn snap_ceil(self, logical: Pixels) -> Pixels {
-        let v: f32 = logical.into();
-        px((v * self.scale_factor).ceil() / self.scale_factor)
+        let v = f32::from(logical) as f64;
+        let s = self.scale_factor as f64;
+        let phys = (v * s - 1e-4).ceil();
+        px((phys / s) as f32)
     }
 }
 
@@ -128,6 +134,24 @@ mod tests {
                     inset_p,
                     "top/bottom gap must equal left/right inset at scale={scale}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn snap_ceil_and_snap_even_ceil_are_idempotent_at_175_dpi() {
+        for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+            let grid = PhysicalPixelGrid::new(scale);
+            for k in 1..=160u32 {
+                let p = grid.physical_px(k);
+                assert_eq!(grid.snap_ceil(p), p, "snap_ceil drifted at scale={scale}, k={k}");
+                if k % 2 == 0 {
+                    assert_eq!(
+                        grid.snap_even_ceil(p),
+                        p,
+                        "snap_even_ceil drifted at scale={scale}, k={k}"
+                    );
+                }
             }
         }
     }

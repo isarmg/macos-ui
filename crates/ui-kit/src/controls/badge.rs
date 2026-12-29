@@ -1,8 +1,8 @@
 //! Apple Finder `TagDot` (7-color tag circles with selection-aware halo) and semantic `Badge`.
 
 use gpui::{
-    App, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
-    div, prelude::FluentBuilder, px, rgba,
+    App, Hsla, IntoElement, ParentElement, PathBuilder, RenderOnce, SharedString, Styled, Window,
+    canvas, div, point, prelude::FluentBuilder, px, rgba,
 };
 use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid, RadiusScale};
 
@@ -20,15 +20,16 @@ pub enum FinderTagColor {
 }
 
 impl FinderTagColor {
+    /// Official Apple macOS 27 System Colors for Finder Tags (`Apple macOS 27 UI Kit.sketch`).
     pub fn color(self) -> Hsla {
         match self {
-            Self::Red => Hsla::from(rgba(0xA96C68FF)),
-            Self::Orange => Hsla::from(rgba(0xA67A50FF)),
-            Self::Yellow => Hsla::from(rgba(0x9A8B55FF)),
-            Self::Green => Hsla::from(rgba(0x5C8B74FF)),
-            Self::Blue => Hsla::from(rgba(0x587D9BFF)),
-            Self::Purple => Hsla::from(rgba(0x826F9BFF)),
-            Self::Gray => Hsla::from(rgba(0x7C848DFF)),
+            Self::Red => Hsla::from(rgba(0xFF383CFF)),
+            Self::Orange => Hsla::from(rgba(0xFF8D28FF)),
+            Self::Yellow => Hsla::from(rgba(0xFFCC00FF)),
+            Self::Green => Hsla::from(rgba(0x34C759FF)),
+            Self::Blue => Hsla::from(rgba(0x0088FFFF)),
+            Self::Purple => Hsla::from(rgba(0xCB30E0FF)),
+            Self::Gray => Hsla::from(rgba(0x8E8E93FF)),
         }
     }
 }
@@ -57,19 +58,71 @@ impl TagDot {
 
 impl RenderOnce for TagDot {
     fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let hairline = PhysicalPixelGrid::from_window(window).hairline();
-        div()
-            .w(px(9.0))
-            .h(px(9.0))
-            .flex_shrink_0()
-            .rounded(px(999.0))
-            .bg(self.tag.color())
-            .border(if self.on_selection { px(1.0) } else { hairline })
-            .border_color(if self.on_selection {
-                Hsla::from(rgba(0xFFFFFFD9))
-            } else {
-                Hsla::from(rgba(0x00000020))
-            })
+        let grid = PhysicalPixelGrid::from_window(window);
+        let dot_d = grid.snap_even(px(9.0));
+        let stroke_w = if self.on_selection {
+            grid.snap(px(1.0))
+        } else {
+            grid.hairline()
+        };
+        let fill = self.tag.color();
+        let rim = if self.on_selection {
+            Hsla::from(rgba(0xFFFFFFD9))
+        } else {
+            Hsla::from(rgba(0x00000020))
+        };
+
+        div().w(dot_d).h(dot_d).flex_shrink_0().child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, (), window, _| {
+                    const KAPPA: f32 = 0.552_284_8;
+                    let scale = window.scale_factor();
+                    let w = f32::from(bounds.size.width);
+                    let h = f32::from(bounds.size.height);
+                    let r = ((w.min(h) * scale).floor().max(2.0) * 0.5) / scale;
+                    let cx_p = ((f32::from(bounds.origin.x) + w * 0.5) * scale).round() / scale;
+                    let cy_p = ((f32::from(bounds.origin.y) + h * 0.5) * scale).round() / scale;
+                    let trace = |pb: &mut PathBuilder, rad: f32| {
+                        let c = rad * KAPPA;
+                        pb.move_to(point(px(cx_p), px(cy_p - rad)));
+                        pb.cubic_bezier_to(
+                            point(px(cx_p + rad), px(cy_p)),
+                            point(px(cx_p + c), px(cy_p - rad)),
+                            point(px(cx_p + rad), px(cy_p - c)),
+                        );
+                        pb.cubic_bezier_to(
+                            point(px(cx_p), px(cy_p + rad)),
+                            point(px(cx_p + rad), px(cy_p + c)),
+                            point(px(cx_p + c), px(cy_p + rad)),
+                        );
+                        pb.cubic_bezier_to(
+                            point(px(cx_p - rad), px(cy_p)),
+                            point(px(cx_p - c), px(cy_p + rad)),
+                            point(px(cx_p - rad), px(cy_p + c)),
+                        );
+                        pb.cubic_bezier_to(
+                            point(px(cx_p), px(cy_p - rad)),
+                            point(px(cx_p - rad), px(cy_p - c)),
+                            point(px(cx_p - c), px(cy_p - rad)),
+                        );
+                        pb.close();
+                    };
+                    let mut fill_pb = PathBuilder::fill();
+                    trace(&mut fill_pb, r);
+                    if let Ok(path) = fill_pb.build() {
+                        window.paint_path(path, fill);
+                    }
+                    let rim_r = (r - f32::from(stroke_w) * 0.5).max(0.5);
+                    let mut rim_pb = PathBuilder::stroke(stroke_w);
+                    trace(&mut rim_pb, rim_r);
+                    if let Ok(path) = rim_pb.build() {
+                        window.paint_path(path, rim);
+                    }
+                },
+            )
+            .size_full(),
+        )
     }
 }
 
@@ -163,24 +216,43 @@ impl RenderOnce for Badge {
                 tokens.control.accent_tinted_rim,
             ),
             BadgeVariant::Success => {
-                let c = if is_dark {
-                    Hsla::from(rgba(0xB1D0BCFF))
+                let (fill_c, fg_c) = if is_dark {
+                    (Hsla::from(rgba(0x30D158FF)), Hsla::from(rgba(0x52E073FF)))
                 } else {
-                    Hsla::from(rgba(0x406B51FF))
+                    let c = Hsla::from(rgba(0x248A3DFF));
+                    (c, c)
                 };
-                (c.opacity(if is_dark { 0.20 } else { 0.12 }), c, c.opacity(0.24))
+                (
+                    fill_c.opacity(if is_dark { 0.22 } else { 0.12 }),
+                    fg_c,
+                    fill_c.opacity(if is_dark { 0.30 } else { 0.24 }),
+                )
             }
             BadgeVariant::Warning => {
-                let c = if is_dark {
-                    Hsla::from(rgba(0xD9BD9DFF))
+                let (fill_c, fg_c) = if is_dark {
+                    (Hsla::from(rgba(0xFF9F0AFF)), Hsla::from(rgba(0xFFB340FF)))
                 } else {
-                    Hsla::from(rgba(0x7D553BFF))
+                    let c = Hsla::from(rgba(0xC95E00FF));
+                    (c, c)
                 };
-                (c.opacity(if is_dark { 0.20 } else { 0.12 }), c, c.opacity(0.24))
+                (
+                    fill_c.opacity(if is_dark { 0.22 } else { 0.12 }),
+                    fg_c,
+                    fill_c.opacity(if is_dark { 0.30 } else { 0.24 }),
+                )
             }
             BadgeVariant::Destructive => {
-                let c = tokens.destructive_ink();
-                (c.opacity(if is_dark { 0.22 } else { 0.12 }), c, c.opacity(0.26))
+                let fill_c = if is_dark {
+                    Hsla::from(rgba(0xFF453AFF))
+                } else {
+                    tokens.destructive_ink()
+                };
+                let fg_c = tokens.destructive_ink();
+                (
+                    fill_c.opacity(if is_dark { 0.22 } else { 0.12 }),
+                    fg_c,
+                    fill_c.opacity(if is_dark { 0.30 } else { 0.26 }),
+                )
             }
         };
 

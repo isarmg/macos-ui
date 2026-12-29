@@ -97,6 +97,18 @@ pub trait PlatformAdapter: Send + Sync + 'static {
         false
     }
 
+    /// Toggles `window` between maximized/fullscreen and restored windowed bounds.
+    ///
+    /// On Windows, GPUI's `Window::zoom_window()` only issues `SW_MAXIMIZE` and never restores
+    /// an already-maximized window; backends override this to toggle cleanly in both directions.
+    fn toggle_maximize(&self, window: &mut Window) {
+        if window.is_fullscreen() {
+            window.toggle_fullscreen();
+        } else {
+            window.zoom_window();
+        }
+    }
+
     /// Formats a logical shortcut for GPUI `KeyBinding` syntax (`"ctrl-k"` vs `"cmd-k"`).
     fn format_gpui_keystroke(&self, shortcut: &LogicalShortcut) -> String;
 

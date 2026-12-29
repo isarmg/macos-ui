@@ -34,6 +34,71 @@ pub fn current_platform() -> Arc<dyn PlatformAdapter> {
     backends::current_backend()
 }
 
+/// Adapter wrapper that preserves all OS-native behavior while overriding [`FontStack`]
+/// (e.g. switching to [`FontStack::apple_unified`] once embedded Apple fonts are loaded).
+struct FontStackOverrideAdapter {
+    inner: Arc<dyn PlatformAdapter>,
+    font_stack: FontStack,
+}
+
+impl PlatformAdapter for FontStackOverrideAdapter {
+    fn id(&self) -> &'static str {
+        self.inner.id()
+    }
+    fn display_name(&self) -> &'static str {
+        self.inner.display_name()
+    }
+    fn titlebar_options(&self, title: Option<&str>) -> gpui::TitlebarOptions {
+        self.inner.titlebar_options(title)
+    }
+    fn titlebar_insets(&self, is_maximized: bool, is_fullscreen: bool) -> TitlebarInsets {
+        self.inner.titlebar_insets(is_maximized, is_fullscreen)
+    }
+    fn apply_window_material(
+        &self,
+        window: &mut gpui::Window,
+        material: WindowMaterial,
+        is_dark: bool,
+        is_active: bool,
+    ) -> MaterialResolution {
+        self.inner
+            .apply_window_material(window, material, is_dark, is_active)
+    }
+    fn apply_transparent_custom_frame(
+        &self,
+        window: &mut gpui::Window,
+        is_dark: bool,
+        is_active: bool,
+    ) -> bool {
+        self.inner
+            .apply_transparent_custom_frame(window, is_dark, is_active)
+    }
+    fn toggle_maximize(&self, window: &mut gpui::Window) {
+        self.inner.toggle_maximize(window)
+    }
+    fn format_gpui_keystroke(&self, shortcut: &LogicalShortcut) -> String {
+        self.inner.format_gpui_keystroke(shortcut)
+    }
+    fn format_display_shortcut(&self, shortcut: &LogicalShortcut) -> String {
+        self.inner.format_display_shortcut(shortcut)
+    }
+    fn menu_host_mode(&self) -> MenuHostMode {
+        self.inner.menu_host_mode()
+    }
+    fn install_app_menus(&self, model: &AppMenuModel, cx: &mut App) {
+        self.inner.install_app_menus(model, cx)
+    }
+    fn font_stack(&self) -> FontStack {
+        self.font_stack.clone()
+    }
+    fn scroll_profile(&self) -> ScrollProfile {
+        self.inner.scroll_profile()
+    }
+    fn prefers_reduced_motion(&self) -> bool {
+        self.inner.prefers_reduced_motion()
+    }
+}
+
 /// GPUI global wrapper storing the active [`PlatformAdapter`].
 #[derive(Clone)]
 pub struct PlatformContext {
@@ -51,6 +116,17 @@ impl PlatformContext {
         if !cx.has_global::<Self>() {
             cx.set_global(Self::new(current_platform()));
         }
+    }
+
+    /// Switches the global [`PlatformContext`] font stack to [`FontStack::apple_unified`]
+    /// (`SF Pro Text` / `SF Pro Display` / `PingFang SC` / `SF Mono`) after Apple fonts have
+    /// been registered via embedded bytes or local disk discovery.
+    pub fn use_apple_font_stack(cx: &mut App) {
+        let current = Self::global(cx);
+        cx.set_global(Self::new(Arc::new(FontStackOverrideAdapter {
+            inner: current,
+            font_stack: FontStack::apple_unified(),
+        })));
     }
 
     pub fn global(cx: &App) -> Arc<dyn PlatformAdapter> {

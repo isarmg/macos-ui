@@ -138,6 +138,10 @@ pub struct ControlTokens {
     pub destructive: Hsla,
     pub destructive_hover: Hsla,
     pub destructive_active: Hsla,
+    /// Apple 27 Bordered Destructive tint tokens (14% resting / 20% hover fill).
+    pub destructive_tinted_bg: Hsla,
+    pub destructive_tinted_hover: Hsla,
+    pub destructive_tinted_rim: Hsla,
 
     /// Window close button hover (Win11 red close convention with refined tone).
     pub window_close_hover: Hsla,
@@ -156,7 +160,8 @@ pub struct BorderTokens {
     pub control_top_bevel: Hsla,
 }
 
-/// Apple macOS system accent color palette (gracefully desaturates when window is Inactive).
+/// Apple macOS system accent color palette plus arbitrary brand colors (`Custom(0xRRGGBBFF)`).
+/// Gracefully desaturates when the window is Inactive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AccentColor {
     #[default]
@@ -167,6 +172,8 @@ pub enum AccentColor {
     Orange,
     Green,
     Graphite,
+    /// Custom brand accent encoded as `0xRRGGBBFF` RGBA hex.
+    Custom(u32),
 }
 
 impl AccentColor {
@@ -180,6 +187,16 @@ impl AccentColor {
         Self::Graphite,
     ];
 
+    /// Constructs a custom brand accent from 8-bit RGB channels.
+    pub const fn custom_rgb(r: u8, g: u8, b: u8) -> Self {
+        Self::Custom(((r as u32) << 24) | ((g as u32) << 16) | ((b as u32) << 8) | 0xFF)
+    }
+
+    /// Constructs a custom brand accent from a `0xRRGGBB` 24-bit hex literal.
+    pub const fn custom_hex(rgb: u32) -> Self {
+        Self::Custom((rgb << 8) | 0xFF)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Blue => "蓝色",
@@ -189,6 +206,94 @@ impl AccentColor {
             Self::Orange => "橙色",
             Self::Green => "绿色",
             Self::Graphite => "石墨色",
+            Self::Custom(_) => "自定义",
+        }
+    }
+}
+
+/// Global UI localization bundle used by built-in `ui-kit` controls (`ToastBanner`, `TextField`,
+/// `CommandPalette`, `DatePicker`, `Pagination`, `EmptyState`, `MultiSelect`, etc.).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiLocale {
+    pub just_now: &'static str,
+    pub clear_text: &'static str,
+    pub search_placeholder: &'static str,
+    pub command_palette_placeholder: &'static str,
+    pub no_results: &'static str,
+    pub previous_page: &'static str,
+    pub next_page: &'static str,
+    pub today: &'static str,
+    pub close: &'static str,
+    pub cancel: &'static str,
+    pub confirm: &'static str,
+    pub select_placeholder: &'static str,
+    pub empty_title: &'static str,
+    pub copy: &'static str,
+    pub copied: &'static str,
+    pub hour_short: &'static str,
+    pub minute_short: &'static str,
+    pub second_short: &'static str,
+    pub year_suffix: &'static str,
+    pub month_suffix: &'static str,
+    pub weekdays_short: [&'static str; 7],
+}
+
+impl Default for UiLocale {
+    fn default() -> Self {
+        Self::zh_cn()
+    }
+}
+
+impl UiLocale {
+    pub const fn zh_cn() -> Self {
+        Self {
+            just_now: "现在",
+            clear_text: "清除文本",
+            search_placeholder: "搜索…",
+            command_palette_placeholder: "输入命令或搜索功能…",
+            no_results: "没有匹配的结果",
+            previous_page: "上一页",
+            next_page: "下一页",
+            today: "今天",
+            close: "关闭",
+            cancel: "取消",
+            confirm: "确认",
+            select_placeholder: "请选择…",
+            empty_title: "暂无数据",
+            copy: "复制",
+            copied: "已复制",
+            hour_short: "时",
+            minute_short: "分",
+            second_short: "秒",
+            year_suffix: "年 ",
+            month_suffix: "月",
+            weekdays_short: ["日", "一", "二", "三", "四", "五", "六"],
+        }
+    }
+
+    pub const fn en_us() -> Self {
+        Self {
+            just_now: "now",
+            clear_text: "Clear text",
+            search_placeholder: "Search…",
+            command_palette_placeholder: "Type a command or search…",
+            no_results: "No matching results",
+            previous_page: "Prev",
+            next_page: "Next",
+            today: "Today",
+            close: "Close",
+            cancel: "Cancel",
+            confirm: "Confirm",
+            select_placeholder: "Select…",
+            empty_title: "No Data",
+            copy: "Copy",
+            copied: "Copied",
+            hour_short: "Hr",
+            minute_short: "Min",
+            second_short: "Sec",
+            year_suffix: "-",
+            month_suffix: "",
+            weekdays_short: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
         }
     }
 }
@@ -214,6 +319,22 @@ impl DesignLanguage {
             Self::Macos27LiquidGlass => "macOS 27 Liquid Glass",
         }
     }
+}
+
+/// Official Apple macOS 27 5-tier vibrancy material thickness scale (`Materials` page).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MaterialThickness {
+    /// Light `#ECECEC @ 38%` / Dark `#292929 @ 40%`.
+    UltraThin,
+    /// Light `#ECECEC @ 50%` / Dark `#292929 @ 49%`.
+    Thin,
+    /// Light `#ECECEC @ 63%` / Dark `#2C2C2C @ 61%` (default).
+    #[default]
+    Regular,
+    /// Light `#ECECEC @ 76%` / Dark `#2C2C2C @ 71%`.
+    Thick,
+    /// Light `#ECECEC @ 88%` / Dark `#2C2C2C @ 82%`.
+    UltraThick,
 }
 
 /// macOS 27 official Liquid Glass clarity presets (`Clear` / `Balanced` / `Tinted` / `Opaque`).
@@ -334,6 +455,8 @@ pub struct ThemeTokens {
     pub glass_frost: f32,
     /// Apple Accessibility "Reduce Transparency" override (forces solid opaque surfaces & stronger rims).
     pub reduce_transparency: bool,
+    /// Apple 27 Accessibility "Increase Contrast" override (opaque separators, stronger rims, AX toggle labels).
+    pub increased_contrast: bool,
     pub corner_curve: CornerCurve,
     pub surface: SurfaceTokens,
     pub glass: GlassTokens,
@@ -345,16 +468,101 @@ pub struct ThemeTokens {
     pub spacing: SpacingScale,
     pub typography: TypographyScale,
     pub motion: MotionTokens,
+    /// Localization string table for built-in control defaults.
+    pub locale: UiLocale,
 }
 
 impl ThemeTokens {
+    /// Produces a local scoped copy of these tokens with an overridden [`AppearanceMode`]
+    /// (e.g. embedding a Dark preview card inside a Light window).
+    pub fn with_appearance(&self, mode: AppearanceMode) -> Self {
+        let mut next = crate::palette::resolve_tokens_with_contrast(
+            self.language,
+            self.accent_color,
+            mode,
+            self.activity,
+            self.backdrop_translucent,
+            self.glass_frost,
+            self.reduce_transparency,
+            self.increased_contrast,
+            self.motion.reduced,
+        );
+        next.typography = self.typography;
+        next.locale = self.locale.clone();
+        next
+    }
+
+    /// Produces a local scoped copy of these tokens with an overridden [`AccentColor`].
+    pub fn with_accent(&self, accent: AccentColor) -> Self {
+        let mut next = crate::palette::resolve_tokens_with_contrast(
+            self.language,
+            accent,
+            self.mode,
+            self.activity,
+            self.backdrop_translucent,
+            self.glass_frost,
+            self.reduce_transparency,
+            self.increased_contrast,
+            self.motion.reduced,
+        );
+        next.typography = self.typography;
+        next.locale = self.locale.clone();
+        next
+    }
+
     /// Destructive ink on neutral surfaces; use the filled token only on filled controls.
     pub fn destructive_ink(&self) -> Hsla {
         if self.mode.is_dark() {
-            Hsla::from(gpui::rgba(0xE1B8B4FF))
+            Hsla::from(gpui::rgba(0xFF6961FF))
         } else {
-            Hsla::from(gpui::rgba(0x834946FF))
+            Hsla::from(gpui::rgba(0xCC221EFF))
         }
+    }
+
+    /// Official macOS 27 desktop material fill across all 5 thickness tiers (`Materials` page).
+    /// Automatically raises to solid 100% opacity when `reduce_transparency` is enabled.
+    pub fn material_fill(&self, thickness: MaterialThickness) -> Hsla {
+        let (hex, alpha) = if self.mode.is_dark() {
+            match thickness {
+                MaterialThickness::UltraThin => (0x292929FFu32, 0.40),
+                MaterialThickness::Thin => (0x292929FF, 0.49),
+                MaterialThickness::Regular => (0x2C2C2CFF, 0.61),
+                MaterialThickness::Thick => (0x2C2C2CFF, 0.71),
+                MaterialThickness::UltraThick => (0x2C2C2CFF, 0.82),
+            }
+        } else {
+            match thickness {
+                MaterialThickness::UltraThin => (0xECECECFFu32, 0.38),
+                MaterialThickness::Thin => (0xECECECFF, 0.50),
+                MaterialThickness::Regular => (0xECECECFF, 0.63),
+                MaterialThickness::Thick => (0xECECECFF, 0.76),
+                MaterialThickness::UltraThick => (0xECECECFF, 0.88),
+            }
+        };
+        let eff_alpha = if self.reduce_transparency { 1.0 } else { alpha };
+        Hsla::from(gpui::rgba(hex)).opacity(eff_alpha)
+    }
+
+    /// Official macOS 27 `Group Boxes` subtle container fill (`#000000 @ 3%` Light / `#FFFFFF @ 3%` Dark).
+    pub fn group_box_fill(&self) -> Hsla {
+        let alpha = if self.increased_contrast { 0.055 } else { 0.030 };
+        if self.mode.is_dark() {
+            Hsla::from(gpui::rgba(0xFFFFFFFF)).opacity(alpha)
+        } else {
+            Hsla::from(gpui::rgba(0x000000FF)).opacity(alpha)
+        }
+    }
+
+    /// Official macOS 27 `Tooltips` surface fill (`#E7E7E7 @ 85%` Light / `#262626 @ 80%` Dark)
+    /// and crisp inner rim stroke.
+    pub fn tooltip_surface(&self) -> (Hsla, Hsla) {
+        let (hex, alpha, rim) = if self.mode.is_dark() {
+            (0x262626FFu32, 0.88, gpui::rgba(0xFFFFFF26))
+        } else {
+            (0xE7E7E7FFu32, 0.90, gpui::rgba(0x0000001A))
+        };
+        let eff_alpha = if self.reduce_transparency { 1.0 } else { alpha };
+        (Hsla::from(gpui::rgba(hex)).opacity(eff_alpha), Hsla::from(rim))
     }
 
     /// Builds a [`ContinuousCornerSpec`] using the active design-system corner curve.

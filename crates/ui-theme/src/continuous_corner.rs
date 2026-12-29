@@ -1,19 +1,14 @@
-//! Apple continuous corner geometry (G⁴ arc-length curvature law + exact normal offset).
+//! Apple industrial-design pure G⁴ continuous corner geometry (arc-length curvature law + exact
+//! normal offset).
 //!
-//! Unifies two complementary Apple design references into one pure-Rust analytic kernel:
-//!
-//! 1. **Apple Industrial Design G⁴ Law** (`mac-mini-studio-house`):
+//! 1. **Apple Industrial Design Pure G⁴ Law** (`mac-mini-studio-house`):
 //!    - Quintic curvature ramp `f(u) = 10u³ - 15u⁴ + 6u⁵`, `κ(s) = f(u) / R`
-//!    - Tangent angle `θ(u) = β · u⁴ · (5 - 6u + 2u²)`, where `β = (1 - α) · π / 4`, `L = 2βR`
+//!    - Tangent angle `θ(u) = β · u⁴ · (5 - 6u + 2u²)`, where `β = π / 4`, `L = 2βR = (π/2)R`
 //!    - Pure G⁴ (`α = 0.0`, zero central arc): two transitions meet at 45° with dimensionless
 //!      setback `d / R ≈ 1.824313` (exact match to Mac mini 127mm and Mac Studio 197mm contours).
 //!    - All straight-to-curve and 45° joints satisfy `κ = κ_s = κ_ss = 0` / `κ_s = κ_ss = 0` (**G⁴**).
 //!
-//! 2. **Apple Official Software UI (`CALayerCornerCurve.continuous` / Figma 60%)**:
-//!    - Choosing `α = 0.34890634` matches Apple's exact UIKit/CoreAnimation setback ratio
-//!      `d / R = 1.52866483` while upgrading the straight-to-arc joints to strict **G⁴** continuity.
-//!
-//! 3. **True Concentric Nesting via Exact Normal Offset**:
+//! 2. **True Concentric Nesting via Exact Normal Offset**:
 //!    - Instead of shrinking an independent corner radius (which produces uneven crescent gaps on
 //!      continuous curves), nested borders/inner highlights follow the exact inward normal offset:
 //!      `C_in,t(u) = C(u) + t · N_in(u)`.
@@ -24,15 +19,8 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use gpui::{Bounds, Path, PathBuilder, Pixels, Point, point, px};
 
-/// Exact `arc_fraction` under the G⁴ quintic curvature law whose tangent setback `d / R`
-/// equals Apple UIKit / CoreAnimation `CALayerCornerCurve.continuous` (`1.52866483`).
-pub const APPLE_UI_G4_ARC_FRACTION: f32 = 0.34890634;
-
 /// Dimensionless setback ratio `d / R` for pure G⁴ (`arc_fraction = 0.0`, Mac mini / Mac Studio).
 pub const APPLE_HARDWARE_G4_SETBACK_RATIO: f64 = 1.82431297;
-
-/// Apple UIKit / PaintCode continuous corner setback ratio `d / R`.
-pub const APPLE_UI_SETBACK_RATIO: f64 = 1.52866483;
 
 /// Unified Apple single-sided G⁴ capsule transition turn angle (`40°`, `R_tip ≈ 0.483H`,
 /// `dx ≈ 0.818H`, `100°` smooth nose cap).
@@ -65,38 +53,26 @@ const GL8_WEIGHTS: [f64; 8] = [
     0.1012285362903763,
 ];
 
-/// Corner curve family used across the entire design system.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+/// Corner curve family used across the entire design system (unified Apple industrial-design
+/// pure G⁴ continuous curve).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CornerCurve {
-    /// Standard G¹ circular arc (`arc_fraction = 1.0`, `d / R = 1.0`). Useful as A/B baseline.
-    Circular,
-    /// Apple official UI continuous corner (`CALayerCornerCurve.continuous` / Figma 60% preset):
-    /// G⁴ smooth transition with `arc_fraction = 0.34890634` (`d / R = 1.52866483`).
-    #[default]
-    AppleUi,
     /// Apple industrial-design pure G⁴ curve (`mac-mini-studio-house` Mac mini & Mac Studio):
     /// zero central circular arc (`arc_fraction = 0.0`, `d / R ≈ 1.824313`), meeting at 45°.
+    #[default]
     AppleHardwareG4,
-    /// Custom G⁴ continuous curve with arbitrary central circular arc fraction `α ∈ [0.0, 1.0]`.
-    CustomG4 { arc_fraction: f32 },
 }
 
 impl CornerCurve {
     pub fn arc_fraction(self) -> f64 {
         match self {
-            Self::Circular => 1.0,
-            Self::AppleUi => APPLE_UI_G4_ARC_FRACTION as f64,
             Self::AppleHardwareG4 => 0.0,
-            Self::CustomG4 { arc_fraction } => (arc_fraction as f64).clamp(0.0, 1.0),
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Circular => "普通圆角 G¹ (1.00R)",
-            Self::AppleUi => "Apple UI G⁴ (1.53R)",
-            Self::AppleHardwareG4 => "Mac 硬件 G⁴ (1.82R)",
-            Self::CustomG4 { .. } => "自定义 G⁴",
+            Self::AppleHardwareG4 => "硬件 G⁴ (1.82R)",
         }
     }
 }
@@ -135,6 +111,12 @@ impl ContinuousCornerSpec {
             parent_inset: px(0.0),
             shared_capsule_width: None,
         }
+    }
+
+    /// Builds an exact geometric circle of diameter `diameter` (used for circular switch knobs).
+    pub fn circle(diameter: Pixels) -> Self {
+        let d = f32::from(diameter);
+        Self::new(px((d * 0.5).max(0.0)), CornerCurve::AppleHardwareG4)
     }
 
     /// Builds a **True Single-Sided G⁴ Continuous Capsule** (`0° → β=40°` Apple quintic G⁴ lead-in
@@ -270,8 +252,8 @@ impl ContinuousCornerSpec {
             return sample_capsule_top_right_comb(bounds, self, samples_per_half);
         }
         let geom = match ResolvedCornerGeometry::resolve(bounds, self, 0.0) {
-            Some(g) => g,
-            None => return Vec::new(),
+            Some(g) if g.radius > 1e-4 => g,
+            _ => return Vec::new(),
         };
         let n = samples_per_half.max(4);
         let mut out = Vec::with_capacity(n * 2 + 12);
@@ -338,7 +320,7 @@ impl ContinuousCornerSpec {
         let right = f32::from(bounds.right()) as f64;
         let top = f32::from(bounds.top()) as f64;
         let bottom = f32::from(bounds.bottom()) as f64;
-        if right <= left || bottom <= top {
+        if !(right > left && bottom > top) {
             return;
         }
 
@@ -459,7 +441,11 @@ fn integrate_cos_sin(a: f64, b: f64, beta: f64) -> (f64, f64) {
 
 /// Exact dimensionless setback ratio `d / R` for a G⁴ curve with central arc share `arc_fraction`.
 pub fn g4_setback_ratio(arc_fraction: f64) -> f64 {
-    let af = arc_fraction.clamp(0.0, 1.0);
+    let af = if arc_fraction.is_finite() {
+        arc_fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if af >= 1.0 - 1e-9 {
         return 1.0;
     }
@@ -516,12 +502,12 @@ impl ResolvedCornerGeometry {
 
         let inner_w = w - 2.0 * offset;
         let inner_h = h - 2.0 * offset;
-        if inner_w <= 0.1 || inner_h <= 0.1 {
+        if !(inner_w > 0.1 && inner_h > 0.1) {
             return None;
         }
 
-        let h_budget = if both_horiz { 0.5 * w } else { w };
-        let v_budget = if both_vert { 0.5 * h } else { h };
+        let h_budget = if both_horiz { 0.5 * w } else { (w - offset).max(0.0) };
+        let v_budget = if both_vert { 0.5 * h } else { (h - offset).max(0.0) };
         let half_min = h_budget.min(v_budget);
         let mut radius = (f32::from(spec.radius) as f64).clamp(0.0, half_min);
         let mut af = spec.curve.arc_fraction();
@@ -728,7 +714,7 @@ fn resolve_true_g4_capsule(
     let inner_w = f32::from(bounds.size.width) as f64;
     let inner_h = f32::from(bounds.size.height) as f64;
     let local_off = (f32::from(spec.normal_offset) as f64 + extra_stroke_inset).max(0.0);
-    if inner_w - 2.0 * local_off <= 0.1 || inner_h - 2.0 * local_off <= 0.1 {
+    if !(inner_w - 2.0 * local_off > 0.1 && inner_h - 2.0 * local_off > 0.1) {
         return None;
     }
 
@@ -743,16 +729,11 @@ fn resolve_true_g4_capsule(
         .shared_capsule_width
         .map(|sw| (0.5 * f32::from(sw) as f64).min(hw))
         .unwrap_or(hw);
-    // Target single-sided G⁴ turn angle:
-    // - Circular: 0° (standard G¹ semicircle baseline: R_tip = 0.500H, dx = 0.500H, 180° nose arc)
-    // - AppleUi / AppleHardwareG4: unified 40° smooth G⁴ shoulder (R_tip = 0.483H, dx = 0.818H,
-    //   100° nose arc — visibly smooth straight-to-curve G⁴ ramp while keeping circular knobs concentric)
+    // Target single-sided G⁴ turn angle: unified 40° smooth G⁴ shoulder (`R_tip = 0.483H`,
+    // `dx = 0.818H`, `100°` nose arc — visibly smooth straight-to-curve G⁴ ramp while keeping
+    // circular knobs concentric).
     let mut beta = match spec.curve {
-        CornerCurve::Circular => 0.0,
-        CornerCurve::AppleUi | CornerCurve::AppleHardwareG4 => CAPSULE_G4_BETA_DEG.to_radians(),
-        CornerCurve::CustomG4 { arc_fraction } => {
-            (1.0 - (arc_fraction as f64).clamp(0.0, 1.0)) * CAPSULE_G4_BETA_DEG.to_radians()
-        }
+        CornerCurve::AppleHardwareG4 => CAPSULE_G4_BETA_DEG.to_radians(),
     };
 
     let calc_dx_dy = |b: f64| -> (f64, f64) {
@@ -783,10 +764,27 @@ fn resolve_true_g4_capsule(
         (dx0, dy0) = calc_dx_dy(beta);
     }
 
+    // Ensure `hh / dy0 >= offset + 0.05` so the offset curve never escapes `bounds` on deep
+    // concentric insets or very thin strokes (at `beta = 0`, `dy0 = 1.0` and `hh > offset + 0.05` holds).
+    if hh / dy0 < offset + 0.05 {
+        let mut lo = 0.0;
+        let mut hi = beta;
+        for _ in 0..20 {
+            let m = 0.5 * (lo + hi);
+            let (_, dym) = calc_dx_dy(m);
+            if hh / dym < offset + 0.05 {
+                hi = m;
+            } else {
+                lo = m;
+            }
+        }
+        beta = lo;
+        (dx0, dy0) = calc_dx_dy(beta);
+    }
+
     let r_tip = (hh / dy0).min(hw);
     let sb_x = (r_tip * dx0).min(hw);
-    let safe_offset = offset.min((r_tip - 0.15).max(0.0));
-    Some((beta, r_tip, sb_x, safe_offset, pi))
+    Some((beta, r_tip, sb_x, offset, pi))
 }
 
 /// Conservative horizontal inset for a centered content envelope with a
@@ -910,6 +908,13 @@ fn trace_true_g4_capsule(
     for &(c1, c2, end) in &segs {
         builder.cubic_bezier_to(tr(end), tr(c1), tr(c2));
     }
+    // When width < height (`hw < hh`, e.g. low-progress ProgressBar fill), TR ends above BR;
+    // connect the vertical right edge explicitly so BR cubics start at their exact endpoint.
+    if let Some(&(_, _, last_end)) = segs.last()
+        && top + last_end.1 < bottom - last_end.1 - 1e-6
+    {
+        builder.line_to(br(last_end));
+    }
     // 2. Bottom-Right (right nose -> bottom join, reversed)
     for i in (0..segs.len()).rev() {
         let (c1, c2, _) = segs[i];
@@ -920,6 +925,12 @@ fn trace_true_g4_capsule(
     builder.line_to(bl(start));
     for &(c1, c2, end) in &segs {
         builder.cubic_bezier_to(bl(end), bl(c1), bl(c2));
+    }
+    // Connect the vertical left edge explicitly when width < height.
+    if let Some(&(_, _, last_end)) = segs.last()
+        && top + last_end.1 < bottom - last_end.1 - 1e-6
+    {
+        builder.line_to(tl_pt(last_end));
     }
     // 4. Top-Left (left nose -> top join, reversed)
     for i in (0..segs.len()).rev() {
@@ -935,7 +946,7 @@ fn sample_capsule_top_right_comb(
     spec: ContinuousCornerSpec,
     samples_per_half: usize,
 ) -> Vec<(Point<Pixels>, (f32, f32), f32)> {
-    let Some((beta, r_tip, sb_x, _, pi)) = resolve_true_g4_capsule(bounds, spec, 0.0) else {
+    let Some((beta, r_tip, sb_x, offset, pi)) = resolve_true_g4_capsule(bounds, spec, 0.0) else {
         return Vec::new();
     };
     let right = f32::from(bounds.right()) as f64 + pi;
@@ -949,9 +960,10 @@ fn sample_capsule_top_right_comb(
             let u = i as f64 / n as f64;
             let (ix, iy) = integrate_cos_sin(0.0, u, beta);
             let th = g4_theta(u, beta);
-            let x = right - sb_x + tl * ix;
-            let y = top + tl * iy;
-            let k = g4_curvature_poly(u) / r_tip;
+            let x = right - sb_x + tl * ix - offset * th.sin();
+            let y = top + tl * iy + offset * th.cos();
+            let k_outer = g4_curvature_poly(u) / r_tip;
+            let k = k_outer / (1.0 - offset * k_outer).max(1e-6);
             out.push((
                 point(px(x as f32), px(y as f32)),
                 ((-th.sin()) as f32, th.cos() as f32),
@@ -966,15 +978,17 @@ fn sample_capsule_top_right_comb(
     };
     let cy = top + tl * iy1 + r_tip * beta.cos();
     let cx = right - r_tip;
+    let r_eff = (r_tip - offset).max(1e-6);
     let arc_steps = 10;
-    for i in 1..=arc_steps {
+    let start_i = if beta > 1e-6 { 1 } else { 0 };
+    for i in start_i..=arc_steps {
         let th = beta + (i as f64 / arc_steps as f64) * (FRAC_PI_2 - beta);
-        let x = cx + r_tip * th.sin();
-        let y = cy - r_tip * th.cos();
+        let x = cx + r_eff * th.sin();
+        let y = cy - r_eff * th.cos();
         out.push((
             point(px(x as f32), px(y as f32)),
             ((-th.sin()) as f32, th.cos() as f32),
-            (1.0 / r_tip) as f32,
+            (1.0 / r_eff) as f32,
         ));
     }
     out
@@ -992,15 +1006,6 @@ mod tests {
         // Mac Studio: 48.44507211747836 / 26.555245980169257 = 1.82431297...
         assert!(
             (ratio - APPLE_HARDWARE_G4_SETBACK_RATIO).abs() < 1e-6,
-            "got ratio={ratio}"
-        );
-    }
-
-    #[test]
-    fn apple_ui_g4_matches_apple_uikit_1_528665_setback_ratio() {
-        let ratio = g4_setback_ratio(APPLE_UI_G4_ARC_FRACTION as f64);
-        assert!(
-            (ratio - APPLE_UI_SETBACK_RATIO).abs() < 1e-6,
             "got ratio={ratio}"
         );
     }
@@ -1029,7 +1034,7 @@ mod tests {
     #[test]
     fn normal_offset_preserves_regularity_and_builds_valid_gpui_paths() {
         let bounds = Bounds::new(point(px(0.0), px(0.0)), size(px(160.0), px(48.0)));
-        let outer = ContinuousCornerSpec::new(px(12.0), CornerCurve::AppleUi);
+        let outer = ContinuousCornerSpec::new(px(12.0), CornerCurve::AppleHardwareG4);
         let inner = outer.inset(px(3.0));
         assert!((inner.offset_regularity() - 0.75).abs() < 1e-5);
 
@@ -1050,7 +1055,7 @@ mod tests {
     #[test]
     fn continuous_capsule_preserves_g4_continuity_even_on_small_20pt_buttons() {
         for h in [20.0_f32, 24.0, 28.0, 36.0] {
-            let spec = ContinuousCornerSpec::continuous_capsule(px(h), CornerCurve::AppleUi);
+            let spec = ContinuousCornerSpec::continuous_capsule(px(h), CornerCurve::AppleHardwareG4);
             let bounds = Bounds::new(point(px(0.0), px(0.0)), size(px(120.0), px(h)));
             let samples = spec.sample_top_right_curvature_comb(bounds, 12);
             // Curvature starts strictly at 0 at the top straight-edge join (zero G¹ jump!)
@@ -1075,8 +1080,9 @@ mod tests {
 
     #[test]
     fn concentric_capsule_maintains_exact_uniform_normal_gap() {
-        let outer = ContinuousCornerSpec::continuous_capsule(px(24.0), CornerCurve::AppleUi);
-        let inner = ContinuousCornerSpec::concentric_capsule(px(24.0), px(2.0), CornerCurve::AppleUi);
+        let outer = ContinuousCornerSpec::continuous_capsule(px(24.0), CornerCurve::AppleHardwareG4);
+        let inner =
+            ContinuousCornerSpec::concentric_capsule(px(24.0), px(2.0), CornerCurve::AppleHardwareG4);
 
         let outer_bounds = Bounds::new(point(px(0.0), px(0.0)), size(px(96.0), px(24.0)));
         let inner_bounds = Bounds::new(point(px(2.0), px(2.0)), size(px(92.0), px(20.0)));
@@ -1101,10 +1107,11 @@ mod tests {
     fn shared_capsule_width_matches_beta_between_switch_track_and_narrow_knob() {
         // Regular 38×20 switch track + 22×16 knob at 2pt inset (virtual knob outer width = 26pt)
         let shared_w = px(26.0);
-        let track = ContinuousCornerSpec::continuous_capsule(px(20.0), CornerCurve::AppleUi)
+        let track = ContinuousCornerSpec::continuous_capsule(px(20.0), CornerCurve::AppleHardwareG4)
             .with_shared_capsule_width(shared_w);
-        let knob = ContinuousCornerSpec::concentric_capsule(px(20.0), px(2.0), CornerCurve::AppleUi)
-            .with_shared_capsule_width(shared_w);
+        let knob =
+            ContinuousCornerSpec::concentric_capsule(px(20.0), px(2.0), CornerCurve::AppleHardwareG4)
+                .with_shared_capsule_width(shared_w);
 
         let track_bounds = Bounds::new(point(px(0.0), px(0.0)), size(px(38.0), px(20.0)));
         let knob_bounds = Bounds::new(point(px(2.0), px(2.0)), size(px(22.0), px(16.0)));
@@ -1116,5 +1123,37 @@ mod tests {
         assert!((sbt - sbk).abs() < 1e-9, "setback_x must match exactly: {sbt} vs {sbk}");
         assert!((ot - 0.0).abs() < 1e-9);
         assert!((ok - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn narrow_capsule_shorter_than_height_builds_valid_closed_path() {
+        let spec = ContinuousCornerSpec::continuous_capsule(px(12.0), CornerCurve::AppleHardwareG4);
+        // Narrower than tall (e.g. 2px wide inside a 12px tall bar)
+        let narrow = Bounds::new(point(px(0.0), px(0.0)), size(px(2.0), px(12.0)));
+        assert!(spec.build_fill_path(narrow).is_some());
+        assert!(spec.build_stroke_path(narrow, px(1.0)).is_some());
+    }
+
+    #[test]
+    fn collapsed_inset_comb_and_deep_concentric_capsule_stay_finite_and_bounded() {
+        let collapsed =
+            ContinuousCornerSpec::new(px(6.0), CornerCurve::AppleHardwareG4).inset(px(6.0));
+        let rect = Bounds::new(point(px(0.0), px(0.0)), size(px(80.0), px(80.0)));
+        let comb = collapsed.sample_top_right_curvature_comb(rect, 8);
+        assert!(comb.iter().all(|(_, _, k)| k.is_finite()));
+
+        let deep = ContinuousCornerSpec::concentric_capsule(
+            px(20.0),
+            px(9.7),
+            CornerCurve::AppleHardwareG4,
+        );
+        let thin_bounds = Bounds::new(point(px(10.0), px(10.0)), size(px(100.0), px(0.6)));
+        let (_, r_tip, _, off, _) = resolve_true_g4_capsule(thin_bounds, deep, 0.0).unwrap();
+        assert!((off - 9.7).abs() < 1e-6);
+        assert!(r_tip >= off + 0.04);
+
+        assert!(g4_setback_ratio(f64::NAN).is_finite());
+        let circle = ContinuousCornerSpec::circle(px(16.0));
+        assert!(circle.build_fill_path(Bounds::new(point(px(0.0), px(0.0)), size(px(16.0), px(16.0)))).is_some());
     }
 }

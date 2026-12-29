@@ -3,8 +3,12 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use gpui::{App, Font, FontFallbacks, SharedString};
+
+const OPEN_SANS_REGULAR_BYTES: &[u8] =
+    include_bytes!("../../../assets/fonts/portable/OpenSans-Regular.ttf");
 
 /// Semantic font stack consumed by `ui-theme`, `ui-kit`, and `WindowShell`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,7 +133,7 @@ impl FontStack {
 /// See assets/fonts/portable for the Apache-2.0 and OFL-1.1 license texts.
 pub fn register_portable_fonts(cx: &App) -> usize {
     const FONTS: &[&[u8]] = &[
-        include_bytes!("../../../assets/fonts/portable/OpenSans-Regular.ttf"),
+        OPEN_SANS_REGULAR_BYTES,
         include_bytes!("../../../assets/fonts/portable/OpenSans-Semibold.ttf"),
         include_bytes!("../../../assets/fonts/portable/OpenSans-Bold.ttf"),
         include_bytes!("../../../assets/fonts/portable/OpenSans-Italic.ttf"),
@@ -139,15 +143,22 @@ pub fn register_portable_fonts(cx: &App) -> usize {
 }
 
 /// Registers embedded font bytes (e.g. `include_bytes!`) directly into GPUI's `TextSystem`.
+/// Falls back to per-font registration if a batch fails so one corrupt font never drops the rest.
 pub fn register_embedded_fonts(fonts: Vec<Cow<'static, [u8]>>, cx: &App) -> usize {
     let count = fonts.len();
     if count == 0 {
         return 0;
     }
-    match cx.text_system().add_fonts(fonts) {
-        Ok(()) => count,
-        Err(_) => 0,
+    if cx.text_system().add_fonts(fonts.clone()).is_ok() {
+        return count;
     }
+    let mut loaded = 0usize;
+    for font in fonts {
+        if cx.text_system().add_fonts(vec![font]).is_ok() {
+            loaded += 1;
+        }
+    }
+    loaded
 }
 
 /// Scans a directory for `.otf`, `.ttf`, and `.ttc` Apple font files and registers them with GPUI.
@@ -185,23 +196,27 @@ pub fn load_apple_fonts_from_dir(dir: &Path, cx: &App) -> usize {
 /// `SF Pro Text`, `SF Pro Display`, `SF Mono`, and `PingFang SC` without OS-level installation.
 pub fn register_apple_fonts(cx: &App) -> usize {
     let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut push_unique = |candidate: PathBuf| {
+        if !candidate.is_dir() {
+            return;
+        }
+        let key = std::fs::canonicalize(&candidate).unwrap_or(candidate);
+        if !dirs.contains(&key) {
+            dirs.push(key);
+        }
+    };
     if let Ok(exe) = std::env::current_exe()
         && let Some(parent) = exe.parent()
     {
-        dirs.push(parent.join("assets").join("fonts"));
+        push_unique(parent.join("assets").join("fonts"));
     }
     if let Ok(cwd) = std::env::current_dir() {
-        let cwd_dir = cwd.join("assets").join("fonts");
-        if !dirs.contains(&cwd_dir) {
-            dirs.push(cwd_dir);
-        }
+        push_unique(cwd.join("assets").join("fonts"));
     }
 
     let mut total = 0usize;
     for dir in dirs {
-        if dir.is_dir() {
-            total += load_apple_fonts_from_dir(&dir, cx);
-        }
+        total += load_apple_fonts_from_dir(&dir, cx);
     }
     total
 }
@@ -209,8 +224,14 @@ pub fn register_apple_fonts(cx: &App) -> usize {
 /// Exact y-up Open Sans Regular glyph outline from the same redistributable
 /// font registered with GPUI. The Linux CosmicText backend reports advance
 /// metrics as "typographic_bounds", so those cannot be used as actual ink.
+///
+/// The parsed `ttf_parser::Face` is cached once per process so per-character
+/// capsule layout never re-parses the TTF binary during render frames.
 pub fn portable_regular_glyph_ink(ch: char, size: gpui::Pixels) -> Option<gpui::Bounds<gpui::Pixels>> {
-    let face = ttf_parser::Face::parse(include_bytes!("../../../assets/fonts/portable/OpenSans-Regular.ttf"), 0).ok()?;
+    static FACE: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
+    let face = FACE
+        .get_or_init(|| ttf_parser::Face::parse(OPEN_SANS_REGULAR_BYTES, 0).ok())
+        .as_ref()?;
     let glyph = face.glyph_index(ch)?;
     let rect = face.glyph_bounding_box(glyph)?;
     let scale = f32::from(size) / face.units_per_em() as f32;

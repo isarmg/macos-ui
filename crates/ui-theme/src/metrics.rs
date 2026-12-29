@@ -2,7 +2,9 @@
 //!
 //! macOS-inspired continuous corner hierarchy with project-specific integer control sizes:
 //! - Control height is supplied by the caller, any positive integer multiple of 5 logical px.
-//! - Nominal font size is exactly 3/5 of that height, with no fixed preset.
+//! - Font size (`0.50 × H`) and line box height are strictly bounded to `≤ 2/3` of the capsule
+//!   height so real rendered font metrics (`ascent + descent`) never exceed `2/3` across SF Pro,
+//!   PingFang SC, and CJK fallback fonts.
 //! - Concentric hierarchy:
 //!   - Window `26pt` − `10pt` gutter = Floating Sidebar `16pt`
 //!   - Floating Sidebar `16pt` − `6pt` pad = Sidebar Row `10pt`
@@ -16,8 +18,27 @@
 use gpui::{FontWeight, Pixels, px};
 use crate::{PhysicalPixelGrid, continuous_corner::capsule_end_padding};
 
-/// Apple App Icon squircle ratio (`R ≈ 0.2237 × S`, e.g. ~229px on a 1024px icon).
+/// Legacy Apple App Icon squircle ratio (`R ≈ 0.2237 × S`, ~229px on a 1024px icon).
 pub const APPLE_APP_ICON_RADIUS_RATIO: f32 = 0.2237;
+
+/// Official Apple 27 App Icon squircle ratio (`R = 66.6 / 256 ≈ 0.26015625 × S`, ~266px on 1024px,
+/// paired with `smooth = 0.60` G⁴ continuous corners and 80% optical circle grid).
+pub const APPLE_27_APP_ICON_RADIUS_RATIO: f32 = 0.26015625;
+
+/// Strict upper bound on rendered font height (`line_height` & `ascent + descent`) relative to
+/// capsule height: font height must never exceed `2/3` (`66.67%`) of the capsule height.
+pub const CAPSULE_MAX_FONT_HEIGHT_RATIO: f32 = 2.0 / 3.0;
+
+/// Calibrated capsule nominal font-size ratio (`0.50 × H`, e.g. `20px → 10px`, `25px → 12.5px`,
+/// `30px → 15px`): gives crisp Apple macOS 27 legibility on compact badges and buttons while
+/// `line_height` and runtime `capsule_label` shaping keep rendered font height strictly `≤ 2/3 × H`.
+pub const CAPSULE_FONT_SIZE_RATIO: f32 = 0.50;
+
+/// Unified horizontal end padding ratio (`0.36 × H`, e.g. `~9px` at `25pt`, `~7px` at `20pt`,
+/// `~11px` at `30pt`) for all text-bearing capsules: places text at a balanced Apple macOS 27
+/// optical distance from the curved G⁴ nose (neither hollow nor cramped) uniformly across CJK,
+/// Latin, and mixed labels.
+pub const CAPSULE_END_PADDING_RATIO: f32 = 0.36;
 
 /// Explicit caller-owned logical height. There is no standard-size enum,
 /// no theme default, and no implicit Dynamic Type adjustment. Integer
@@ -48,17 +69,17 @@ impl ControlHeight {
     /// The technical upper bound keeps logical integer arithmetic exact.
     pub const fn new(height: u32) -> Result<Self, InvalidControlHeight> {
         if height == 0 { return Err(InvalidControlHeight::Zero); }
-        if height % 5 != 0 { return Err(InvalidControlHeight::NotMultipleOfFive(height)); }
+        if !height.is_multiple_of(5) { return Err(InvalidControlHeight::NotMultipleOfFive(height)); }
         if height > 1_000_000 { return Err(InvalidControlHeight::TooLarge(height)); }
         Ok(Self(height))
     }
     pub const fn get(self) -> u32 { self.0 }
     pub fn height(self) -> Pixels { px(self.0 as f32) }
-    pub fn font_size(self) -> Pixels { px((self.0/5*3) as f32) }
+    pub fn font_size(self) -> Pixels { px(self.0 as f32 * CAPSULE_FONT_SIZE_RATIO) }
 
-    /// Proportional rounded-rectangle field radius, not a height preset.
+    /// Official macOS 27 rounded-rectangle field radius (`0.25 × height`: `16→4, 20→5, 24→6, 28→7, 36→9pt`).
     pub fn radius(self, _scale: &RadiusScale) -> Pixels {
-        self.height()*0.26
+        self.height() * 0.25
     }
 }
 impl TryFrom<u32> for ControlHeight {
@@ -86,18 +107,23 @@ impl CapsuleMetrics {
         let text_size = size.font_size();
         let nominal_height = size.height();
         let height = grid.snap(nominal_height);
-        // Keep line box and visible control in the same physical-pixel
-        // parity. Odd 25/35px controls stay odd at 100%, not rounded to 26/36.
+        // Keep line box and visible control in the same physical-pixel parity while strictly
+        // capping font height (`line_height`) to `<= 2/3` of the capsule height.
         let h_phys = (f32::from(height)*grid.scale_factor()).round() as u32;
-        let target = f32::from(nominal_height)*grid.scale_factor()*0.82;
         let parity = h_phys%2;
-        let line_phys = (((target-parity as f32)*0.5).round() as u32*2+parity).min(h_phys.saturating_sub(2));
+        let max_line_phys = (h_phys * 2) / 3;
+        let line_phys = if max_line_phys >= parity {
+            max_line_phys - ((max_line_phys - parity) % 2)
+        } else {
+            max_line_phys
+        };
         let line_height = grid.physical_px(line_phys);
         let icon_size = grid.snap(nominal_height * 0.56);
-        // Treat the glyph em and an icon box conservatively as centered
-        // content, not as a rectangle that must avoid the entire end cap.
+        // Unified proportional end padding (`0.36 × H`, floored by curve-clearance safety) so
+        // every capsule of height `H` places text at a balanced distance from its curved ends.
         let half_content = text_size.max(icon_size) * 0.5;
-        let padding = Self::safe_end_padding(height, half_content, grid);
+        let baseline_pad = grid.snap(nominal_height * CAPSULE_END_PADDING_RATIO);
+        let padding = baseline_pad.max(Self::safe_end_padding(height, half_content, grid));
         Self {
             nominal_height,
             height,
@@ -130,15 +156,19 @@ impl CapsuleMetrics {
             + grid.snap_ceil(overhang.max(px(0.0)))
     }
 
-    /// Text-bearing capsules remain visibly oblong even for a single short
-    /// glyph. This is a horizontal-only visual floor; the height, type and
-    /// true-curve safety envelope are unchanged. Icon-only buttons retain
-    /// their square/circular minimum.
+    /// Text-bearing capsules stay wide enough (`>= 1.68 × H`, exceeding the `1.636 × H`
+    /// 40° G⁴ shoulder threshold) so short 1–2 char pills never collapse their 40° G⁴ curve
+    /// into a semicircle. Icon-only buttons retain their circular `H × H` minimum.
     pub fn minimum_width(self, has_text: bool, grid: PhysicalPixelGrid) -> Pixels {
         if has_text {
-            let h=(f32::from(self.height)*grid.scale_factor()).round() as u32;
-            grid.physical_px(((3*h+3)/4)*2)
-        } else { self.height }
+            let h = (f32::from(self.height) * grid.scale_factor()).round() as u32;
+            // Smallest even physical-pixel width >= 1.68 * h (always > 1.636 * h for full 40° G⁴)
+            let min_phys = (h as f32 * 1.68).ceil() as u32;
+            let even_phys = min_phys + (min_phys % 2);
+            grid.physical_px(even_phys)
+        } else {
+            self.height
+        }
     }
 
     /// Text/icon group width uses an even physical-pixel envelope so both
@@ -169,6 +199,10 @@ pub struct RadiusScale {
     pub popover: Pixels,
     /// Context / PopUp Menu outer corner (`14pt`; `14 - 5 = 9pt` row).
     pub menu: Pixels,
+    /// Floating Notification / Toast banner outer corner (`18pt` compact desktop, `24pt` iOS 27).
+    pub toast: Pixels,
+    /// Hover Tooltip outer corner (`6pt` macOS 27 G⁴).
+    pub tooltip: Pixels,
     /// System Settings / L1 grouped card container (`10pt`).
     pub card: Pixels,
     /// 28pt form text input / combo box G⁴ squircle (`7pt`).
@@ -199,6 +233,8 @@ impl RadiusScale {
             modal: px(26.0),
             popover: px(16.0),
             menu: px(14.0),
+            toast: px(18.0),
+            tooltip: px(6.0),
             card: px(10.0),
             control_md: px(7.0),
             control: px(6.5),
@@ -221,10 +257,16 @@ impl RadiusScale {
         px((h * 0.5).max(0.0))
     }
 
-    /// Apple App Icon squircle radius (`0.2237 × side`).
+    /// Legacy Apple App Icon squircle radius (`0.2237 × side`).
     pub fn app_icon(side: Pixels) -> Pixels {
         let s: f32 = side.into();
         px((s * APPLE_APP_ICON_RADIUS_RATIO).max(0.0))
+    }
+
+    /// Official Apple 27 App Icon squircle radius (`0.26015625 × side`, `66.6 / 256`).
+    pub fn app_icon_27(side: Pixels) -> Pixels {
+        let s: f32 = side.into();
+        px((s * APPLE_27_APP_ICON_RADIUS_RATIO).max(0.0))
     }
 
     /// Concentric row radius inside a `Menu` container with the given padding (`14 - 5 = 9pt`).
@@ -291,6 +333,25 @@ impl TextScale {
             Self::Standard => "标准 100%",
             Self::Comfortable => "舒适 108%",
             Self::Large => "大号 116%",
+        }
+    }
+}
+
+/// Official Apple 27 Text Leading presets (`Tight`: `-2pt`, `Default`: `0pt`, `Loose`: `+2pt`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextLeading {
+    Tight,
+    #[default]
+    Default,
+    Loose,
+}
+
+impl TextLeading {
+    pub fn delta_pt(self) -> f32 {
+        match self {
+            Self::Tight => -2.0,
+            Self::Default => 0.0,
+            Self::Loose => 2.0,
         }
     }
 }
@@ -374,6 +435,11 @@ impl TypographyScale {
 
     /// Resolves exact Apple HIG size, line-height, weight, optical tracking, and Display/Text flag.
     pub fn spec(self, style: TextStyle) -> TextStyleSpec {
+        self.spec_with_leading(style, TextLeading::Default)
+    }
+
+    /// Resolves Apple HIG text metrics with explicit Apple 27 [`TextLeading`] (`Tight`/`Default`/`Loose`).
+    pub fn spec_with_leading(self, style: TextStyle, leading: TextLeading) -> TextStyleSpec {
         let f = self.scale.factor();
         let s = |pt: f32| (pt * f * 2.0).round() * 0.5;
         let (base_pt, lh_pt, weight, tracking_em) = match style {
@@ -390,13 +456,26 @@ impl TypographyScale {
             TextStyle::Caption2 => (10.0, 13.0, FontWeight::MEDIUM, 0.012),
         };
         let size_val = s(base_pt);
+        let lh_val = (s(lh_pt) + leading.delta_pt()).max(size_val + 1.0);
         TextStyleSpec {
             size: px(size_val),
-            line_height: px(s(lh_pt)),
+            line_height: px(lh_val),
             weight,
             tracking_em,
             is_display: size_val >= 20.0,
         }
+    }
+
+    /// Resolves Apple macOS 27 `Emphasized` text style weight (`Bold` for LargeTitle/Title1/Title2,
+    /// `ExtraBold` for Headline, `Semibold` for Title3..Caption2) with optional [`TextLeading`].
+    pub fn spec_emphasized(self, style: TextStyle, leading: TextLeading) -> TextStyleSpec {
+        let mut spec = self.spec_with_leading(style, leading);
+        spec.weight = match style {
+            TextStyle::LargeTitle | TextStyle::Title1 | TextStyle::Title2 => FontWeight::BOLD,
+            TextStyle::Headline => FontWeight::EXTRA_BOLD,
+            _ => FontWeight::SEMIBOLD,
+        };
+        spec
     }
 }
 
@@ -426,14 +505,18 @@ mod tests {
         assert_eq!(RadiusScale::capsule(px(24.0)), px(12.0));
         let icon_r: f32 = RadiusScale::app_icon(px(1024.0)).into();
         assert!((icon_r - 229.0688).abs() < 0.05);
+        let icon27_r: f32 = RadiusScale::app_icon_27(px(256.0)).into();
+        assert!((icon27_r - 66.6).abs() < 0.05);
     }
 
     #[test]
     fn caller_heights_are_validated_without_quantizing_or_defaults() {
         assert_eq!(ControlHeight::new(0),Err(InvalidControlHeight::Zero));
         assert_eq!(ControlHeight::new(24),Err(InvalidControlHeight::NotMultipleOfFive(24)));
-        assert_eq!(ControlHeight::new(40).unwrap().font_size(),px(24.0));
+        assert_eq!(ControlHeight::new(40).unwrap().font_size(),px(40.0 * CAPSULE_FONT_SIZE_RATIO));
         assert_eq!(ControlHeight::new(45).unwrap().height(),px(45.0));
+        assert_eq!(ControlHeight::new(20).unwrap().radius(&RadiusScale::macos27()), px(5.0));
+        assert_eq!(ControlHeight::new(40).unwrap().radius(&RadiusScale::macos27()), px(10.0));
     }
 
     #[test]
@@ -445,12 +528,16 @@ mod tests {
                 let m=CapsuleMetrics::resolve(size,grid);
                 let phys=|v:Pixels|(f32::from(v)*dpi).round() as i32;
                 assert_eq!(m.nominal_height,px(h as f32));
-                assert_eq!(m.text_size*5.0,m.nominal_height*3.0);
+                assert_eq!(m.text_size,px(h as f32 * CAPSULE_FONT_SIZE_RATIO));
+                assert!(f32::from(m.text_size) <= f32::from(m.nominal_height) * CAPSULE_MAX_FONT_HEIGHT_RATIO);
                 assert_eq!(phys(m.height),(h as f32*dpi).round() as i32);
                 assert_eq!(phys(m.height)%2,phys(m.line_height)%2);
+                // Font box height must strictly never exceed 2/3 of the capsule height.
+                assert!(3 * phys(m.line_height) <= 2 * phys(m.height));
                 assert!(m.line_height<m.height);
                 let min_text=m.minimum_width(true,grid);
                 assert!(2*phys(min_text)>=3*phys(m.height));
+                assert!((phys(min_text) as f32) >= 1.64 * (phys(m.height) as f32));
                 assert_eq!(phys(min_text)%2,0);
                 assert_eq!(m.minimum_width(false,grid),m.height);
                 assert!(m.label_width(px(21.3),grid)>=px(21.3)-grid.hairline()*0.01);

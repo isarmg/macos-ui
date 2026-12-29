@@ -34,6 +34,16 @@ impl LogicalShortcut {
     }
 }
 
+fn normalize_gpui_key(key: &str) -> String {
+    match key.to_ascii_lowercase().as_str() {
+        "comma" => ",".into(),
+        "esc" => "escape".into(),
+        "return" => "enter".into(),
+        " " => "space".into(),
+        other => other.into(),
+    }
+}
+
 /// Shared formatter for Windows/Linux style shortcuts (`ctrl-k`, `Ctrl+K`).
 pub(crate) fn format_ctrl_style_keystroke(shortcut: &LogicalShortcut) -> String {
     let mut parts = Vec::with_capacity(shortcut.modifiers.len() + 1);
@@ -47,7 +57,7 @@ pub(crate) fn format_ctrl_style_keystroke(shortcut: &LogicalShortcut) -> String 
             parts.push(tok);
         }
     }
-    let key = shortcut.key.to_ascii_lowercase();
+    let key = normalize_gpui_key(shortcut.key);
     parts.push(&key);
     parts.join("-")
 }
@@ -73,28 +83,34 @@ pub(crate) fn format_ctrl_style_display(shortcut: &LogicalShortcut) -> String {
 pub(crate) fn format_macos_style_keystroke(shortcut: &LogicalShortcut) -> String {
     let mut parts = Vec::with_capacity(shortcut.modifiers.len() + 1);
     for m in shortcut.modifiers {
-        parts.push(match m {
+        let tok = match m {
             LogicalModifier::Primary => "cmd",
             LogicalModifier::Secondary => "alt",
             LogicalModifier::Shift => "shift",
             LogicalModifier::Control => "ctrl",
-        });
+        };
+        if !parts.contains(&tok) {
+            parts.push(tok);
+        }
     }
-    let key = shortcut.key.to_ascii_lowercase();
+    let key = normalize_gpui_key(shortcut.key);
     parts.push(&key);
     parts.join("-")
 }
 
 #[allow(dead_code)]
 pub(crate) fn format_macos_style_display(shortcut: &LogicalShortcut) -> String {
+    // Apple HIG canonical modifier glyph order: Control ⌃, Option ⌥, Shift ⇧, Command ⌘.
     let mut out = String::new();
-    for m in shortcut.modifiers {
-        out.push_str(match m {
-            LogicalModifier::Control => "⌃",
-            LogicalModifier::Secondary => "⌥",
-            LogicalModifier::Shift => "⇧",
-            LogicalModifier::Primary => "⌘",
-        });
+    for (modifier, glyph) in [
+        (LogicalModifier::Control, "⌃"),
+        (LogicalModifier::Secondary, "⌥"),
+        (LogicalModifier::Shift, "⇧"),
+        (LogicalModifier::Primary, "⌘"),
+    ] {
+        if shortcut.modifiers.contains(&modifier) {
+            out.push_str(glyph);
+        }
     }
     out.push_str(&display_key_label(shortcut.key));
     out
@@ -105,6 +121,7 @@ fn display_key_label(key: &str) -> String {
         "comma" | "," => ",".into(),
         "escape" | "esc" => "Esc".into(),
         "enter" | "return" => "↵".into(),
+        "backspace" | "delete" => "⌫".into(),
         "space" => "Space".into(),
         other if other.len() == 1 => other.to_ascii_uppercase(),
         other => {
@@ -127,11 +144,25 @@ mod tests {
         assert_eq!(format_ctrl_style_keystroke(&sc), "ctrl-shift-k");
         assert_eq!(format_ctrl_style_display(&sc), "Ctrl+Shift+K");
         assert_eq!(format_macos_style_keystroke(&sc), "cmd-shift-k");
-        assert_eq!(format_macos_style_display(&sc), "⌘⇧K");
+        assert_eq!(format_macos_style_display(&sc), "⇧⌘K");
+
+        // Duplicate modifiers deduplicate cleanly on macOS as well
+        let dup_mac = LogicalShortcut::new(
+            &[LogicalModifier::Primary, LogicalModifier::Secondary, LogicalModifier::Primary],
+            "c",
+        );
+        assert_eq!(format_macos_style_keystroke(&dup_mac), "cmd-alt-c");
+        assert_eq!(format_macos_style_display(&dup_mac), "⌥⌘C");
 
         // Overlapping Primary + Control deduplicates cleanly on Windows/Linux
         let dup = LogicalShortcut::new(&[LogicalModifier::Primary, LogicalModifier::Control], "p");
         assert_eq!(format_ctrl_style_keystroke(&dup), "ctrl-p");
         assert_eq!(format_ctrl_style_display(&dup), "Ctrl+P");
+
+        // Key aliases normalize to GPUI's canonical keystroke tokens
+        assert_eq!(format_ctrl_style_keystroke(&LogicalShortcut::primary("comma")), "ctrl-,");
+        assert_eq!(format_macos_style_keystroke(&LogicalShortcut::primary("comma")), "cmd-,");
+        assert_eq!(format_ctrl_style_keystroke(&LogicalShortcut::primary("esc")), "ctrl-escape");
+        assert_eq!(format_ctrl_style_keystroke(&LogicalShortcut::primary("return")), "ctrl-enter");
     }
 }

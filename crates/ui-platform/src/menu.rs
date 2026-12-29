@@ -85,27 +85,35 @@ impl AppMenuModel {
     /// Register once at startup, before installing native menus.
     pub fn bind_shortcuts(&self, cx: &mut App) {
         let platform = crate::PlatformContext::global(cx);
-        let mut pending: Vec<_> = self.menus.iter().collect();
         let mut bindings = Vec::new();
-        while let Some(node) = pending.pop() {
-            match node {
-                MenuNode::Submenu { items, .. } => pending.extend(items),
-                MenuNode::Action {
-                    id,
-                    shortcut: Some(shortcut),
-                    enabled: true,
-                    ..
-                } => {
-                    let key = platform.format_gpui_keystroke(shortcut);
-                    let action = MenuCommand { id: id.clone() };
-                    bindings.push(
-                        KeyBinding::load(&key, Box::new(action), None, false, None, cx)
-                            .expect("invalid application shortcut"),
-                    );
+        fn collect(
+            nodes: &[MenuNode],
+            platform: &dyn crate::PlatformAdapter,
+            cx: &App,
+            out: &mut Vec<KeyBinding>,
+        ) {
+            for node in nodes {
+                match node {
+                    MenuNode::Submenu { items, .. } => collect(items, platform, cx, out),
+                    MenuNode::Action {
+                        id,
+                        shortcut: Some(shortcut),
+                        enabled: true,
+                        ..
+                    } => {
+                        let key = platform.format_gpui_keystroke(shortcut);
+                        let action = MenuCommand { id: id.clone() };
+                        if let Ok(binding) =
+                            KeyBinding::load(&key, Box::new(action), None, false, None, cx)
+                        {
+                            out.push(binding);
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
         }
+        collect(&self.menus, platform.as_ref(), cx, &mut bindings);
         cx.bind_keys(bindings);
     }
 

@@ -52,7 +52,8 @@ impl RenderOnce for PathBar {
         let hairline = grid.hairline();
         let radius = tokens.radius.card;
         let spec = tokens.corner(radius);
-        let pill_spec = tokens.corner(px(5.0));
+        let pill_r = px((f32::from(radius) - 4.0).max(4.0));
+        let pill_spec = tokens.corner(pill_r);
         let count = self.segments.len();
         let icon_color = tokens.text.tertiary;
 
@@ -99,9 +100,11 @@ impl RenderOnce for PathBar {
             let mut item = div()
                 .id(seg_id)
                 .relative()
+                .flex_shrink_0()
+                .whitespace_nowrap()
                 .px(px(5.0))
                 .py(grid.snap(self.height.height()*0.08))
-                .rounded(px(6.0))
+                .rounded(pill_r)
                 .flex()
                 .flex_row()
                 .items_center()
@@ -172,6 +175,7 @@ impl RenderOnce for PathBar {
             .h(bar_h)
             .px(px(8.0))
             .rounded(radius)
+            .overflow_hidden()
             .flex()
             .items_center()
             .child(continuous_layer(

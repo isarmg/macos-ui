@@ -1,48 +1,57 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Single-page Component Gallery acceptance workbench (`apps/gallery`).
+//! Apple macOS 27 Full Component Gallery (`apps/gallery`).
 //!
-//! Validates:
-//! - Windows 11 custom transparent titlebar, trailing controls & Snap Layouts
-//! - Windows 11 DWM Mica / Mica Alt / Acrylic / Opaque backdrop switching
-//! - Light / Dark / System appearance + real & simulated Window Inactive state
-//! - 100% / 125% / 150% DPI physical-pixel 1px hairline & concentric corner alignment
-//! - CJK + English sans-serif fallback, Chinese IME candidate box anchoring & Focus Ring
-//! - All 8 core tone-setting components (Titlebar, Sidebar, Button, SegmentedControl,
-//!   TextField, ListItem, Popover, Modal)
+//! Shares the exact latest user-approved window & surface architecture with `apps/demo`:
+//! - Embedded Apple typography (`SF Pro` / `PingFang SC` / `SF Mono`)
+//! - Transparent frameless pure Hardware G⁴ (`1.8243R`, `α = 0.0`) outer window contour (zero
+//!   Win11 square corners, zero outer DWM drop shadow)
+//! - Concentric full-height Floating Liquid Glass Sidebar (`outer_spec.inset(8px)`) over a
+//!   unified flat Apple macOS 27 canvas (zero gradients, zero hard right-edge splice)
+//! - Full interactive showcase of every `ui-kit` component, sub-variant, vector icon, and OS 27
+//!   multi-layer App Icon.
 
 mod app;
 mod capsule_audit;
 
-use gpui::{AppContext, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui::{AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
 use ui_platform::PlatformContext;
+
+include!(concat!(env!("OUT_DIR"), "/embedded_fonts.rs"));
 
 fn main() {
     gpui_kit::application().run(|cx| {
-        ui_kit::init(cx);
+        ui_kit::init_with_fonts(cx, embedded_apple_fonts());
         app::GalleryApp::install_menus(cx);
 
         let platform = PlatformContext::global(cx);
         let audit = std::env::args().any(|arg| arg == "--capsule-audit");
         let compact = audit || std::env::args().any(|arg| arg == "--compare-window");
-        let logical_size = if compact { size(px(960.0), px(620.0)) } else { size(px(1160.0), px(760.0)) };
+        let logical_size = if compact {
+            size(px(960.0), px(620.0))
+        } else {
+            size(px(1160.0), px(760.0))
+        };
         let bounds = Bounds::centered(None, logical_size, cx);
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(platform.titlebar_options(Some("macOS HIG Gallery — GPUI"))),
+            titlebar: Some(platform.titlebar_options(Some("macOS 27 Component Gallery"))),
             window_min_size: Some(size(px(860.0), px(560.0))),
+            window_background: WindowBackgroundAppearance::Transparent,
             ..Default::default()
         };
 
         if audit {
             gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| capsule_audit::CapsuleAudit::new(window, cx))
-            }).detach();
+            })
+            .detach();
         } else {
             gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| app::GalleryApp::new(window, cx))
-            }).detach();
+            })
+            .detach();
         }
         cx.activate(true);
     });

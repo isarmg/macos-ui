@@ -75,8 +75,13 @@ impl RenderOnce for ListItem {
         } else {
             tokens.text.secondary
         };
+        let is_dark = tokens.mode.is_dark();
         let badge_bg = if selected {
-            tokens.control.selection_text.opacity(0.18)
+            if is_dark {
+                tokens.control.accent_tinted_bg
+            } else {
+                tokens.control.selection_text.opacity(0.18)
+            }
         } else {
             tokens.surface.l1_subtle
         };
@@ -97,6 +102,11 @@ impl RenderOnce for ListItem {
         } else {
             gpui::transparent_black()
         };
+        let selected_border = if selected && is_dark {
+            Some((tokens.control.accent_tinted_rim, grid.hairline()))
+        } else {
+            None
+        };
 
         let focus_tokens = tokens.clone();
         let mut row = gpui_base::Button::new(self.id)
@@ -104,6 +114,7 @@ impl RenderOnce for ListItem {
             .accessibility_label(self.title.clone())
             .relative()
             .w_full()
+            .flex_shrink_0()
             .px(px(9.0))
             .py(px(5.5))
             .rounded(tokens.radius.control)
@@ -119,7 +130,7 @@ impl RenderOnce for ListItem {
                 bg,
                 hover_bg,
                 false,
-                None,
+                selected_border,
                 None,
             ))
             .child(
@@ -150,7 +161,11 @@ impl RenderOnce for ListItem {
             )
             .when_some(self.badge, |this, badge| {
                 let badge_border = if selected {
-                    tokens.control.selection_text.opacity(0.24)
+                    if is_dark {
+                        tokens.control.accent_tinted_rim
+                    } else {
+                        tokens.control.selection_text.opacity(0.24)
+                    }
                 } else {
                     tokens.border.subtle
                 };

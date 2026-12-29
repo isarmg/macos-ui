@@ -6,7 +6,7 @@
 //! GPUI text, including fallback glyphs, semantics, clipping and ellipsis.
 use gpui::{App, Div, Font, Hsla, ParentElement, SharedString, Styled, TextRun, Window, div, px};
 use ui_platform::PlatformContext;
-use ui_theme::{CapsuleMetrics, PhysicalPixelGrid};
+use ui_theme::{CAPSULE_MAX_FONT_HEIGHT_RATIO, CapsuleMetrics, PhysicalPixelGrid};
 
 pub(crate) fn label_font(metrics: CapsuleMetrics, cx: &App) -> Font {
     let mut font = PlatformContext::global(cx).font_stack().ui_font();
@@ -44,7 +44,20 @@ pub(crate) fn centered_label_layout(
         len: text.len(), font: font.clone(), color: fg,
         background_color: None, underline: None, strikethrough: None,
     };
-    let line = window.text_system().shape_line(text.clone(), metrics.text_size, &[run], None);
+    let mut effective_text_size = metrics.text_size;
+    let mut line = window
+        .text_system()
+        .shape_line(text.clone(), effective_text_size, std::slice::from_ref(&run), None);
+    // Hard runtime guard: even if an unusually tall fallback font is selected, the shaped font
+    // height (`ascent + descent`) must strictly never exceed `2/3` of the capsule height.
+    let max_font_h = f32::from(metrics.height) * CAPSULE_MAX_FONT_HEIGHT_RATIO;
+    let shaped_h = f32::from(line.ascent + line.descent);
+    if shaped_h > max_font_h + 0.01 && shaped_h.is_finite() && max_font_h > 0.0 {
+        effective_text_size = px(f32::from(effective_text_size) * (max_font_h / shaped_h));
+        line = window
+            .text_system()
+            .shape_line(text.clone(), effective_text_size, std::slice::from_ref(&run), None);
+    }
     let width = metrics.label_width(line.width(), grid);
     // The same ideographic advance is reported by all three backends,
     // but their fallback typographic-bounds contracts differ. Normalize
@@ -64,10 +77,10 @@ pub(crate) fn centered_label_layout(
         if ch.is_whitespace() { continue; }
         let Some(id) = line.font_id_for_index(index) else { continue; };
         let bundled = if font.family.as_ref() == "Open Sans" {
-            ui_platform::portable_regular_glyph_ink(ch, metrics.text_size)
+            ui_platform::portable_regular_glyph_ink(ch, effective_text_size)
         } else { None };
         let using_bundled = bundled.is_some();
-        let native = bundled.or_else(|| cx.text_system().typographic_bounds(id, metrics.text_size, ch).ok());
+        let native = bundled.or_else(|| cx.text_system().typographic_bounds(id, effective_text_size, ch).ok());
         let Some(bounds) = native else { continue; };
         // CosmicText can expose advances with zero origin rather than ink.
         // Keep real native fallback bounds separately for rare large
@@ -87,8 +100,8 @@ pub(crate) fn centered_label_layout(
             // Canonical ideographic em box with y-up center at 0.39em;
             // actual native outlines differ, so avoid platform-driven
             // horizontal padding changes for equivalent CJK strings.
-            gpui::Bounds::new(gpui::point(metrics.text_size * 0.05, metrics.text_size * -0.11),
-                gpui::size(metrics.text_size * 0.90, metrics.text_size))
+            gpui::Bounds::new(gpui::point(effective_text_size * 0.05, effective_text_size * -0.11),
+                gpui::size(effective_text_size * 0.90, effective_text_size))
         } else if em_box_only {
             // An unmeasurable non-CJK fallback retains standard alignment,
             // rather than treating its advance height as outline ink.
@@ -114,11 +127,11 @@ pub(crate) fn centered_label_layout(
         // Large caller-defined text requires a proportional optical
         // correction; the previous fixed 3px cap artificially biased
         // 27-30px glyphs downward. Keep small-text limits unchanged.
-        let y_limit=(f32::from(metrics.text_size)*0.25).max(3.0);
-        let x_limit=(f32::from(metrics.text_size)*0.12).max(2.0);
+        let y_limit=(f32::from(effective_text_size)*0.25).max(3.0);
+        let x_limit=(f32::from(effective_text_size)*0.12).max(2.0);
         (grid.snap(px(x.clamp(-x_limit,x_limit))), grid.snap(px(y.clamp(-y_limit,y_limit))))
     } else { (px(0.0), px(0.0)) };
-    if std::env::var("MACOS_UI_CAPSULE_AUDIT").as_deref() == Ok("1") {
+    if super::capsule_audit_enabled() {
         eprintln!("LABEL_INK\t{}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}",
             text, f32::from(line.width()), f32::from(width),
             f32::from(dx), f32::from(dy),
@@ -131,32 +144,31 @@ pub(crate) fn centered_label_layout(
         let clip = (-(start+ink_min_x)).max(start+ink_max_x-f32::from(width)).max(0.0);
         (px(half),px(clip))
     } else { (px(0.0),px(0.0)) };
-    let mut padding = if pure_ideographs {
-        // All platforms reserve a full nominal em, 10% common fallback
-        // metric tolerance and one physical pixel for the optical snap. Only a genuinely larger
-        // native outline can grow that conservative common envelope.
-        let mut half=metrics.text_size*0.55+grid.hairline()*0.5;
-        let mut extra=px(0.0);
-        if let Some((l,b,r,t))=fallback_safety {
-            let baseline=f32::from(line.ascent-line.descent)*0.5+f32::from(dy);
-            half=half.max(px((baseline-b).abs().max((baseline-t).abs())));
-            let start=(f32::from(width)-f32::from(line.width()))*0.5+f32::from(dx);
-            extra=px((-(start+l)).max(start+r-f32::from(width)).max(0.0));
+    // Use the single shared capsule end padding (`metrics.padding = 0.36 × H`) uniformly across
+    // CJK, Latin, and mixed labels so text sits at the exact same optical distance from the
+    // curved capsule ends everywhere; grow only if an unusual glyph overhangs its advance box.
+    let extra_overhang = if pure_ideographs {
+        if let Some((l, _b, r, _t)) = fallback_safety {
+            let start = (f32::from(width) - f32::from(line.width())) * 0.5 + f32::from(dx);
+            px((-(start + l)).max(start + r - f32::from(width)).max(0.0))
+        } else {
+            px(0.0)
         }
-        metrics.padding_for_ink(half,extra,grid)
-    } else { metrics.padding_for_ink(half_ink, overhang, grid) };
+    } else {
+        overhang
+    };
+    let mut padding = metrics.padding_for_ink(half_ink, extra_overhang, grid);
     // A deliberately tiny caller height with an unusually tall bundled
-    // accent/descender pair has very little vertical ink room. Preserve
-    // external height and 3:5 type; reserve one additional device pixel
-    // at each end for the worst concentric shoulder (not just buttons).
+    // accent/descender pair has very little vertical ink room. Reserve one
+    // additional device pixel at each end only for that extreme case.
     if !pure_ideographs && metrics.nominal_height<px(20.0)
-        && ink_max_y-ink_min_y>f32::from(metrics.text_size)*1.05 {
+        && ink_max_y-ink_min_y>f32::from(effective_text_size)*1.05 {
         padding+=grid.hairline();
     }
     let label = div().relative().min_w_0().max_w_full().w(width).h(metrics.line_height)
         .flex().items_center().justify_center()
         .child(div().relative().min_w_0().max_w_full().w_full()
-            .left(dx).top(dy).font(font).text_size(metrics.text_size)
+            .left(dx).top(dy).font(font).text_size(effective_text_size)
             .line_height(metrics.line_height).text_center().truncate().child(text));
     (label,padding)
 }

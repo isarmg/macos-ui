@@ -2,35 +2,53 @@
 //!
 //! Enforces Apple HIG menu anatomy:
 //! - `5px` menu inset + concentric `R = menu - 5px = 9px` G⁴ row highlights
-//! - Mandatory `14px` left checkmark gutter (`✓` painted via GPU vector `PathBuilder`,
-//!   automatically inverting to `on_accent` white when the row is hovered!)
-//! - Optional leading icon column, right-aligned shortcut hint (`⌘O`, `⌥⌘C`), destructive red rows,
-//!   and physical-pixel hairline dividers.
+//! - Mandatory `14px` left indicator gutter (`✓` checked or `−` mixed state painted via GPU vector
+//!   `PathBuilder`, automatically inverting to `on_accent` white when hovered or keyboard-selected)
+//! - Nested submenus (`MenuItem::submenu(...)`) with trailing chevron, hover/keyboard open, and
+//!   automatic viewport edge-collision flipping via `gpui_base::Popup`
+//! - Optional `.max_height(...)` scrollable long menus with macOS overlay scrollbar & top/bottom
+//!   overflow hint chevrons.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    PathBuilder, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
-    canvas, div, point, prelude::FluentBuilder, px,
+    Anchor, AnyElement, App, ElementId, FocusHandle, FontWeight, Hitbox, HitboxBehavior,
+    InteractiveElement, IntoElement, ParentElement, PathBuilder, Pixels, RenderOnce, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point,
+    prelude::FluentBuilder, px,
 };
 use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
 
-use crate::surface::interactive_continuous_layer;
+use crate::chrome::OverlayScrollbar;
+use crate::controls::{Icon, IconName, IconWeight};
+use crate::surface::l2_elevated_panel;
 
 type MenuAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// Apple macOS 27 menu item check/mixed state (`NSMenuItem.StateValue`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MenuItemState {
+    #[default]
+    Off,
+    Checked,
+    Mixed,
+}
+
 pub enum MenuEntry {
     Item(MenuItem),
+    /// Apple macOS 27 non-interactive section title (`Menus/Dark/Regular/Header`).
+    Header(SharedString),
     Separator,
 }
 
 pub struct MenuItem {
     pub id: ElementId,
     pub label: SharedString,
-    pub checked: bool,
+    pub state: MenuItemState,
     pub shortcut: Option<SharedString>,
     pub leading_icon: Option<AnyElement>,
+    pub submenu: Option<Vec<MenuEntry>>,
     pub destructive: bool,
     pub disabled: bool,
     pub on_select: Option<MenuAction>,
@@ -41,17 +59,51 @@ impl MenuItem {
         Self {
             id: id.into(),
             label: label.into(),
-            checked: false,
+            state: MenuItemState::Off,
             shortcut: None,
             leading_icon: None,
+            submenu: None,
             destructive: false,
             disabled: false,
             on_select: None,
         }
     }
 
+    /// Creates a submenu parent row (`▸`) opening nested [`MenuEntry`] items on hover or click.
+    pub fn submenu(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        entries: Vec<MenuEntry>,
+    ) -> Self {
+        Self::new(id, label).submenu_entries(entries)
+    }
+
+    pub fn submenu_entries(mut self, entries: Vec<MenuEntry>) -> Self {
+        self.submenu = Some(entries);
+        self
+    }
+
     pub fn checked(mut self, checked: bool) -> Self {
-        self.checked = checked;
+        self.state = if checked {
+            MenuItemState::Checked
+        } else {
+            MenuItemState::Off
+        };
+        self
+    }
+
+    /// Sets macOS mixed (`−`) indicator state in the 14px left gutter.
+    pub fn mixed(mut self, mixed: bool) -> Self {
+        self.state = if mixed {
+            MenuItemState::Mixed
+        } else {
+            MenuItemState::Off
+        };
+        self
+    }
+
+    pub fn state(mut self, state: MenuItemState) -> Self {
+        self.state = state;
         self
     }
 
@@ -85,6 +137,7 @@ impl MenuItem {
 pub struct MenuList {
     entries: Vec<MenuEntry>,
     min_width: Pixels,
+    max_height: Option<Pixels>,
     navigation: Option<(ElementId, FocusHandle)>,
 }
 
@@ -99,6 +152,7 @@ impl MenuList {
         Self {
             entries: Vec::new(),
             min_width: px(180.0),
+            max_height: None,
             navigation: None,
         }
     }
@@ -108,9 +162,16 @@ impl MenuList {
         self
     }
 
+    /// Caps the menu height for long scrolling menus, showing top/bottom macOS scroll chevron
+    /// indicators and an overlay scrollbar.
+    pub fn max_height(mut self, height: Pixels) -> Self {
+        self.max_height = Some(height);
+        self
+    }
+
     /// Enable roving keyboard selection. Pair with Popover::track_focus using
-    /// the same handle; Up/Down wrap, Home/End jump, and Enter/Space activate
-    /// only the highlighted enabled action. No initial implicit activation.
+    /// the same handle; Up/Down wrap, Home/End jump, Right opens submenu, Left closes submenu,
+    /// and Enter/Space activate only the highlighted enabled action.
     pub fn keyboard_navigation(mut self, id: impl Into<ElementId>, focus: &FocusHandle) -> Self {
         self.navigation = Some((id.into(), focus.clone()));
         self
@@ -118,6 +179,17 @@ impl MenuList {
 
     pub fn item(mut self, item: MenuItem) -> Self {
         self.entries.push(MenuEntry::Item(item));
+        self
+    }
+
+    pub fn entries(mut self, entries: impl IntoIterator<Item = MenuEntry>) -> Self {
+        self.entries.extend(entries);
+        self
+    }
+
+    /// Inserts an official macOS 27 menu section header (skipped by keyboard navigation).
+    pub fn header(mut self, title: impl Into<SharedString>) -> Self {
+        self.entries.push(MenuEntry::Header(title.into()));
         self
     }
 
@@ -137,17 +209,49 @@ impl RenderOnce for MenuList {
         let ctl_scale = 1.0 + (tokens.typography.scale.factor() - 1.0) * 0.75;
         let row_h = grid.snap_even(px(22.0 * ctl_scale));
 
+        let nav_scope = self
+            .navigation
+            .as_ref()
+            .map(|(id, _)| format!("{id}"))
+            .unwrap_or_else(|| format!("menu-{}", self.entries.len()));
+
+        let open_submenu_state = window.use_keyed_state(
+            ElementId::Name(format!("{nav_scope}-open-submenu").into()),
+            cx,
+            |_, _| None::<usize>,
+        );
+        let active_submenu = *open_submenu_state.read(cx);
+
         let navigation = self.navigation.map(|(id, focus)| {
             let selection = window.use_keyed_state(id.clone(), cx, |_, _| None::<usize>);
+            // Clear any stale highlight from a previous open session once focus leaves the menu.
+            if !focus.is_focused(window) {
+                if selection.read(cx).is_some() {
+                    selection.update(cx, |s, _| *s = None);
+                }
+                if open_submenu_state.read(cx).is_some() {
+                    open_submenu_state.update(cx, |s, _| *s = None);
+                }
+            }
             (focus, selection)
         });
         let highlighted = navigation.as_ref().and_then(|(_, state)| *state.read(cx));
-        let actions: Vec<_> = self.entries.iter().enumerate().filter_map(|(i, entry)| {
-            match entry {
-                MenuEntry::Item(item) if !item.disabled => item.on_select.clone().map(|handler| (i, handler)),
+        let click_clear_selection = navigation.as_ref().map(|(_, state)| state.clone());
+        let hover_clear_selection = navigation.as_ref().map(|(_, state)| state.clone());
+
+        let navigable: Vec<(usize, Option<MenuAction>, bool)> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, entry)| match entry {
+                MenuEntry::Item(item)
+                    if !item.disabled && (item.on_select.is_some() || item.submenu.is_some()) =>
+                {
+                    Some((i, item.on_select.clone(), item.submenu.is_some()))
+                }
                 _ => None,
-            }
-        }).collect();
+            })
+            .collect();
 
         let mut col = div()
             .min_w(self.min_width)
@@ -157,36 +261,113 @@ impl RenderOnce for MenuList {
             .gap(px(1.0));
 
         if let Some((focus, selection)) = navigation {
-            col = col.track_focus(&focus).on_key_down(move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
-                if !focus.is_focused(window) { return; }
-                let key = event.keystroke.key.as_str();
-                if !matches!(key, "up" | "down" | "home" | "end" | "enter" | "space") {
-                    return;
-                }
-                // Claim navigation and activation; never hand Enter to an
-                // outer dialog or let the popup trigger handle it.
-                window.prevent_default();
-                cx.stop_propagation();
-                if actions.is_empty() { return; }
-                let current = *selection.read(cx);
-                let position = current.and_then(|index| actions.iter().position(|(i, _)| *i == index));
-                if matches!(key, "enter" | "space") {
-                    if let Some(position) = position { (actions[position].1)(window, cx); }
-                    return;
-                }
-                let next = match key {
-                    "home" => 0,
-                    "end" => actions.len() - 1,
-                    "up" => position.map_or(actions.len() - 1, |n| if n == 0 { actions.len() - 1 } else { n - 1 }),
-                    _ => position.map_or(0, |n| (n + 1) % actions.len()),
-                };
-                selection.update(cx, |s, cx| { *s = Some(actions[next].0); cx.notify(); });
-                window.refresh();
-            });
+            let sub_for_keys = open_submenu_state.clone();
+            col = col.track_focus(&focus).on_key_down(
+                move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
+                    if !focus.is_focused(window) {
+                        return;
+                    }
+                    let key = event.keystroke.key.as_str();
+                    if !matches!(
+                        key,
+                        "up" | "down" | "home" | "end" | "enter" | "space" | "right" | "left"
+                    ) {
+                        return;
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    if navigable.is_empty() {
+                        return;
+                    }
+                    let current = *selection.read(cx);
+                    let position =
+                        current.and_then(|index| navigable.iter().position(|(i, _, _)| *i == index));
+
+                    match key {
+                        "left" => {
+                            if sub_for_keys.read(cx).is_some() {
+                                sub_for_keys.update(cx, |s, cx| {
+                                    *s = None;
+                                    cx.notify();
+                                });
+                                window.refresh();
+                            }
+                            return;
+                        }
+                        "right" => {
+                            if let Some(pos) = position
+                                && navigable[pos].2
+                            {
+                                let idx = navigable[pos].0;
+                                sub_for_keys.update(cx, |s, cx| {
+                                    *s = Some(idx);
+                                    cx.notify();
+                                });
+                                window.refresh();
+                            }
+                            return;
+                        }
+                        "enter" | "space" => {
+                            if let Some(pos) = position {
+                                let (idx, ref handler, has_sub) = navigable[pos];
+                                if has_sub {
+                                    sub_for_keys.update(cx, |s, cx| {
+                                        *s = Some(idx);
+                                        cx.notify();
+                                    });
+                                    window.refresh();
+                                } else if let Some(action) = handler {
+                                    selection.update(cx, |s, _| *s = None);
+                                    sub_for_keys.update(cx, |s, _| *s = None);
+                                    action(window, cx);
+                                }
+                            }
+                            return;
+                        }
+                        _ => {}
+                    }
+
+                    let next = match key {
+                        "home" => 0,
+                        "end" => navigable.len() - 1,
+                        "up" => position.map_or(navigable.len() - 1, |n| {
+                            if n == 0 {
+                                navigable.len() - 1
+                            } else {
+                                n - 1
+                            }
+                        }),
+                        _ => position.map_or(0, |n| (n + 1) % navigable.len()),
+                    };
+                    selection.update(cx, |s, cx| {
+                        *s = Some(navigable[next].0);
+                        cx.notify();
+                    });
+                    sub_for_keys.update(cx, |s, cx| {
+                        if *s != Some(navigable[next].0) {
+                            *s = None;
+                            cx.notify();
+                        }
+                    });
+                    window.refresh();
+                },
+            );
         }
 
         for (index, entry) in self.entries.into_iter().enumerate() {
             match entry {
+                MenuEntry::Header(title) => {
+                    col = col.child(
+                        div()
+                            .px(px(10.0))
+                            .pt(px(5.0))
+                            .pb(px(3.0))
+                            .text_size(tokens.typography.caption)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tokens.text.tertiary)
+                            .child(title),
+                    );
+                }
                 MenuEntry::Separator => {
                     col = col.child(
                         div()
@@ -197,12 +378,26 @@ impl RenderOnce for MenuList {
                     );
                 }
                 MenuEntry::Item(item) => {
-                    let accent = if item.destructive {
-                        tokens.control.destructive
+                    let is_dark = tokens.mode.is_dark();
+                    let (accent, accent_rim, on_accent) = if is_dark {
+                        if item.destructive {
+                            (
+                                tokens.control.destructive_tinted_bg,
+                                Some((tokens.control.destructive_tinted_rim, hairline)),
+                                tokens.destructive_ink(),
+                            )
+                        } else {
+                            (
+                                tokens.control.accent_tinted_bg,
+                                Some((tokens.control.accent_tinted_rim, hairline)),
+                                tokens.control.accent_tinted_text,
+                            )
+                        }
+                    } else if item.destructive {
+                        (tokens.control.destructive, None, tokens.text.on_accent)
                     } else {
-                        tokens.control.accent
+                        (tokens.control.accent, None, tokens.text.on_accent)
                     };
-                    let on_accent = tokens.text.on_accent;
                     let base_fg = if item.disabled {
                         tokens.text.disabled
                     } else if item.destructive {
@@ -210,9 +405,19 @@ impl RenderOnce for MenuList {
                     } else {
                         tokens.text.primary
                     };
-                    let keyboard_selected = highlighted == Some(index) && !item.disabled;
-                    let checked = item.checked;
+                    let has_submenu = item.submenu.is_some();
+                    let submenu_open = has_submenu && active_submenu == Some(index) && !item.disabled;
+                    let keyboard_selected = (highlighted == Some(index) || submenu_open) && !item.disabled;
+                    let item_state = item.state;
                     let disabled = item.disabled;
+                    let row_hitbox: Rc<RefCell<Option<Hitbox>>> = Rc::new(RefCell::new(None));
+                    let hitbox_capture = row_hitbox.clone();
+                    let hitbox_for_bg = row_hitbox.clone();
+                    let hitbox_for_tick = row_hitbox.clone();
+                    let hitbox_for_chevron = row_hitbox;
+                    let sub_state_hover = open_submenu_state.clone();
+                    let sub_state_click = open_submenu_state.clone();
+                    let item_id = item.id.clone();
 
                     let mut row = gpui_base::Button::new(item.id)
                         .focusable(false)
@@ -231,30 +436,89 @@ impl RenderOnce for MenuList {
                         .text_size(tokens.typography.body_sm)
                         .line_height(gpui::relative(1.0))
                         .text_color(if keyboard_selected { on_accent } else { base_fg })
-                        .font_weight(if checked {
+                        .font_weight(if item_state != MenuItemState::Off {
                             FontWeight::MEDIUM
                         } else {
                             FontWeight::NORMAL
                         })
                         .when(!disabled, |el| {
-                            el.cursor_pointer().hover(move |s| s.text_color(on_accent))
+                            let clear_on_hover = hover_clear_selection.clone();
+                            el.cursor_pointer()
+                                .hover(move |s| s.text_color(on_accent))
+                                .on_hover(move |&hovered, window, cx| {
+                                    if hovered {
+                                        if let Some(ref sel) = clear_on_hover
+                                            && sel.read(cx).is_some()
+                                        {
+                                            sel.update(cx, |s, cx| {
+                                                *s = None;
+                                                cx.notify();
+                                            });
+                                        }
+                                        let target_sub = if has_submenu { Some(index) } else { None };
+                                        if *sub_state_hover.read(cx) != target_sub {
+                                            sub_state_hover.update(cx, |s, cx| {
+                                                *s = target_sub;
+                                                cx.notify();
+                                            });
+                                            window.refresh();
+                                        }
+                                    }
+                                })
                         })
-                        .child(interactive_continuous_layer(
-                            item_spec,
-                            if keyboard_selected { accent } else { gpui::transparent_black() },
-                            accent,
-                            disabled,
-                            None,
-                            None,
-                        ))
+                        .child(
+                            canvas(
+                                move |bounds, window, _| {
+                                    let hb = if disabled {
+                                        None
+                                    } else {
+                                        Some(window.insert_hitbox(bounds, HitboxBehavior::Normal))
+                                    };
+                                    *hitbox_capture.borrow_mut() = hb;
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                        .child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, (), window, _| {
+                                    let row_hovered = !disabled
+                                        && hitbox_for_bg
+                                            .borrow()
+                                            .as_ref()
+                                            .is_some_and(|hb| hb.is_hovered(window));
+                                    if row_hovered || keyboard_selected {
+                                        if accent.a > 0.001
+                                            && let Some(path) = item_spec.build_fill_path(bounds)
+                                        {
+                                            window.paint_path(path, accent);
+                                        }
+                                        if let Some((rim_col, sw)) = accent_rim
+                                            && rim_col.a > 0.001
+                                            && let Some(path) =
+                                                item_spec.build_stroke_path(bounds, sw)
+                                        {
+                                            window.paint_path(path, rim_col);
+                                        }
+                                    }
+                                },
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
                         .child(
                             div()
                                 .relative()
+                                .flex_1()
+                                .min_w_0()
                                 .flex()
                                 .flex_row()
                                 .items_center()
                                 .gap(px(6.0))
-                                // Mandatory 14px left checkmark gutter with hover-inverting GPU tick
+                                // Mandatory 14px left indicator gutter (✓ checked or − mixed)
                                 .child(
                                     div()
                                         .w(px(14.0))
@@ -263,18 +527,16 @@ impl RenderOnce for MenuList {
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .when(checked, |g| {
+                                        .when(item_state != MenuItemState::Off, |g| {
                                             g.child(
                                                 canvas(
                                                     |_, _, _| (),
                                                     move |bounds, (), window, _| {
-                                                        // Expand hit check horizontally across row band
-                                                        let mouse = window.mouse_position();
                                                         let row_hovered = !disabled
-                                                            && mouse.y >= bounds.top() - px(5.0)
-                                                            && mouse.y <= bounds.bottom() + px(5.0)
-                                                            && mouse.x >= bounds.left() - px(10.0)
-                                                            && mouse.x <= bounds.left() + px(220.0);
+                                                            && hitbox_for_tick
+                                                                .borrow()
+                                                                .as_ref()
+                                                                .is_some_and(|hb| hb.is_hovered(window));
                                                         let color = if row_hovered || keyboard_selected {
                                                             on_accent
                                                         } else {
@@ -284,21 +546,32 @@ impl RenderOnce for MenuList {
                                                         let oy = f32::from(bounds.origin.y);
                                                         let w = f32::from(bounds.size.width);
                                                         let h = f32::from(bounds.size.height);
-                                                        let mut pb = PathBuilder::stroke(px(1.65));
-                                                        pb.move_to(point(
-                                                            px(ox + w * 0.16),
-                                                            px(oy + h * 0.54),
-                                                        ));
-                                                        pb.line_to(point(
-                                                            px(ox + w * 0.42),
-                                                            px(oy + h * 0.78),
-                                                        ));
-                                                        pb.line_to(point(
-                                                            px(ox + w * 0.84),
-                                                            px(oy + h * 0.24),
-                                                        ));
-                                                        if let Ok(path) = pb.build() {
-                                                            window.paint_path(path, color);
+                                                        match item_state {
+                                                            MenuItemState::Checked => {
+                                                                crate::controls::icon::paint_rounded_checkmark(
+                                                                    window,
+                                                                    (ox + w * 0.17, oy + h * 0.54),
+                                                                    (ox + w * 0.42, oy + h * 0.77),
+                                                                    (ox + w * 0.83, oy + h * 0.25),
+                                                                    1.75,
+                                                                    color,
+                                                                );
+                                                            }
+                                                            MenuItemState::Mixed => {
+                                                                let mut pb = PathBuilder::stroke(px(1.65));
+                                                                pb.move_to(point(
+                                                                    px(ox + w * 0.18),
+                                                                    px(oy + h * 0.50),
+                                                                ));
+                                                                pb.line_to(point(
+                                                                    px(ox + w * 0.82),
+                                                                    px(oy + h * 0.50),
+                                                                ));
+                                                                if let Ok(path) = pb.build() {
+                                                                    window.paint_path(path, color);
+                                                                }
+                                                            }
+                                                            MenuItemState::Off => {}
                                                         }
                                                     },
                                                 )
@@ -310,29 +583,196 @@ impl RenderOnce for MenuList {
                                 .when_some(item.leading_icon, |el, icon| {
                                     el.child(div().flex_shrink_0().child(icon))
                                 })
-                                .child(item.label),
+                                .child(div().flex_1().min_w_0().truncate().child(item.label)),
                         )
                         .when_some(item.shortcut, |el, sc| {
                             el.child(
                                 div()
                                     .relative()
+                                    .opacity(0.68)
                                     .text_size(tokens.typography.footnote)
                                     .line_height(gpui::relative(1.0))
                                     .child(sc),
                             )
+                        })
+                        .when(has_submenu, |el| {
+                            el.child(
+                                canvas(
+                                    |_, _, _| (),
+                                    move |bounds, (), window, _| {
+                                        let row_hovered = !disabled
+                                            && hitbox_for_chevron
+                                                .borrow()
+                                                .as_ref()
+                                                .is_some_and(|hb| hb.is_hovered(window));
+                                        let color = if row_hovered || keyboard_selected {
+                                            on_accent
+                                        } else {
+                                            base_fg.opacity(0.65)
+                                        };
+                                        let ox = f32::from(bounds.origin.x);
+                                        let oy = f32::from(bounds.origin.y);
+                                        let w = f32::from(bounds.size.width);
+                                        let h = f32::from(bounds.size.height);
+                                        let mut pb = PathBuilder::stroke(px(1.5));
+                                        pb.move_to(point(px(ox + w * 0.30), px(oy + h * 0.20)));
+                                        pb.line_to(point(px(ox + w * 0.68), px(oy + h * 0.50)));
+                                        pb.line_to(point(px(ox + w * 0.30), px(oy + h * 0.80)));
+                                        if let Ok(path) = pb.build() {
+                                            window.paint_path(path, color);
+                                        }
+                                    },
+                                )
+                                .relative()
+                                .w(px(10.0))
+                                .h(px(10.0))
+                                .flex_shrink_0(),
+                            )
                         });
 
-                    if !disabled
-                        && let Some(on_select) = item.on_select
-                    {
-                        row = row.on_click(move |_, window, cx| on_select(window, cx));
+                    if !disabled {
+                        if has_submenu {
+                            row = row.on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                sub_state_click.update(cx, |s, cx| {
+                                    *s = if *s == Some(index) { None } else { Some(index) };
+                                    cx.notify();
+                                });
+                                window.refresh();
+                            });
+                        } else if let Some(on_select) = item.on_select {
+                            let clear_sel = click_clear_selection.clone();
+                            row = row.on_click(move |_, window, cx| {
+                                if let Some(ref sel) = clear_sel {
+                                    sel.update(cx, |s, _| *s = None);
+                                }
+                                sub_state_click.update(cx, |s, _| *s = None);
+                                on_select(window, cx);
+                            });
+                        }
                     }
 
-                    col = col.child(row);
+                    if let Some(sub_entries) = item.submenu {
+                        // `gpui_base::Popup` uses `Positioner` which automatically flips horizontally
+                        // when the submenu would overflow the right edge of the window viewport, and
+                        // clamps vertically within `WINDOW_MARGIN = 8px`.
+                        let mut sub_tokens = tokens.clone();
+                        sub_tokens.surface.l2_elevated.a = 1.0;
+                        let popup_id = ElementId::Name(format!("{item_id}-submenu-popup").into());
+                        let mut popup = gpui_base::Popup::new(popup_id, row)
+                            .anchor(Anchor::LeftCenter)
+                            .offset(px(4.0));
+                        if submenu_open {
+                            let sub_list = MenuList::new()
+                                .min_width(px(164.0))
+                                .entries(sub_entries);
+                            popup = popup.content(l2_elevated_panel(
+                                &sub_tokens,
+                                grid,
+                                sub_tokens.radius.menu,
+                                sub_list,
+                            ));
+                        }
+                        col = col.child(popup);
+                    } else {
+                        col = col.child(row);
+                    }
                 }
             }
         }
 
-        col
+        if let Some(max_h) = self.max_height {
+            let scroll_state = window.use_keyed_state(
+                ElementId::Name(format!("{nav_scope}-scroll-handle").into()),
+                cx,
+                |_, _| ScrollHandle::new(),
+            );
+            let scroll_handle = scroll_state.read(cx).clone();
+            let offset_y = f32::from(scroll_handle.offset().y);
+            let max_y = f32::from(scroll_handle.max_offset().y);
+            let show_up = offset_y < -1.0;
+            let show_down = max_y > 1.0 && (-offset_y) < (max_y - 1.0);
+            let hint_color = tokens.text.tertiary;
+
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .when(show_up, |this| {
+                    this.child(
+                        div()
+                            .w_full()
+                            .h(px(16.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .border_b(hairline)
+                            .border_color(tokens.border.hairline)
+                            .child(
+                                Icon::new(IconName::ChevronUp)
+                                    .size(px(10.0))
+                                    .weight(IconWeight::Medium)
+                                    .color(hint_color),
+                            ),
+                    )
+                })
+                .child(
+                    div()
+                        .relative()
+                        .max_h(max_h)
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("{nav_scope}-scroll-viewport").into()))
+                                .max_h(max_h)
+                                .overflow_y_scroll()
+                                .track_scroll(&scroll_handle)
+                                .child(col),
+                        )
+                        .child(OverlayScrollbar::vertical(&scroll_handle)),
+                )
+                .when(show_down, |this| {
+                    this.child(
+                        div()
+                            .w_full()
+                            .h(px(16.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .border_t(hairline)
+                            .border_color(tokens.border.hairline)
+                            .child(
+                                Icon::new(IconName::ChevronDown)
+                                    .size(px(10.0))
+                                    .weight(IconWeight::Medium)
+                                    .color(hint_color),
+                            ),
+                    )
+                })
+                .into_any_element()
+        } else {
+            col.into_any_element()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_item_states_and_submenu_builders_work() {
+        let checked = MenuItem::new("a", "Sort by Date").checked(true);
+        assert_eq!(checked.state, MenuItemState::Checked);
+
+        let mixed = MenuItem::new("b", "Show Grid").mixed(true);
+        assert_eq!(mixed.state, MenuItemState::Mixed);
+
+        let sub = MenuItem::submenu(
+            "c",
+            "Export As",
+            vec![MenuEntry::Item(MenuItem::new("c1", "PNG"))],
+        );
+        assert_eq!(sub.submenu.as_ref().map(Vec::len), Some(1));
     }
 }

@@ -1,35 +1,37 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Focus Desk — Authentic macOS-style Windows 11 Desktop Sample (`apps/demo`).
+//! Focus Desk — Authentic macOS 27 Desktop Sample (`apps/demo`).
 //!
 //! Architecture & visual hierarchy:
-//! - Full-height translucent L0 Mica / Acrylic sidebar (y = 0..100%) hosting macOS Traffic Lights,
-//!   GPU vector SF-Symbol-style icons, Finder tags, and a completion summary footer — zero
-//!   titlebar-to-sidebar color seam.
-//! - Unified 52px macOS toolbar integrated seamlessly over the solid L1 workspace (SearchField,
-//!   Sun/Moon theme icon toggle, restrained `+ 新建` action, full caption drag & double-click zoom).
+//! - Transparent frameless pure Hardware G⁴ (`1.8243R`, `26pt`) outer window contour.
+//! - Full-height concentric Floating Liquid Glass sidebar (`236px`, `8px` pad) hosting macOS
+//!   Traffic Lights, unified GPU vector icons, Finder tags, and a concentric progress footer card.
+//! - Unified 52px flat macOS toolbar integrated seamlessly over the solid L1 workspace (SearchField,
+//!   Sun/Moon circular theme toggle, restrained `+ 新建` action, full caption drag & double-click zoom).
 //! - Clean 3-column master-detail task workbench + authentic macOS System Settings appearance page
-//!   with visual Light/Dark/Auto mini-window thumbnails and circular Apple Accent color swatches.
+//!   with visual Light/Dark/Auto mini-window thumbnails and exact circular Apple Accent swatches.
 
 use gpui::{
-    AnyElement, App, AppContext, Background, BorrowAppContext, Bounds, Context, Entity, FocusHandle, Focusable,
-    FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement, PathBuilder,
+    AnyElement, App, AppContext, Background, BorrowAppContext, Bounds, Context, Entity, FocusHandle,
+    Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Pixels, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription,
     Window, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowOptions, canvas,
     div, point, prelude::FluentBuilder, px, rgba, size,
 };
 use gpui_base::input::InputState;
 use ui_kit::surface::{
-    continuous_layer, glass_platter, interactive_continuous_layer, l0_background, l1_card, liquid_glass_layer, sidebar_background,
+    concentric_liquid_glass_layer, continuous_layer, interactive_continuous_layer,
+    interactive_glass_layer, l1_card, scroll_edge_overlay, sidebar_background,
 };
 use ui_kit::{
-    Badge, Button, Checkbox, CheckboxState, FinderTagColor, Modal, ModalHandle, ProgressBar,
-    SegmentItem, SegmentedControl, Separator, SidebarStyle, Slider, Switch, TagDot, TextField,
-    ToastBanner, TrafficLights, WindowControlsStyle,
+    AppIconStyle, Badge, Button, Checkbox, CheckboxState, CircularProgress, FinderTagColor,
+    FormAvatar, FormRow, FormSection, Icon, IconName, IconWeight, Modal, ModalHandle,
+    OverlayScrollbar, OverlayScrollbarMode, ProgressBar, SegmentItem, SegmentedControl, Separator,
+    SidebarStyle, Slider, Switch, TagDot, TextField, ToastBanner, Tooltip, TrafficLights,
 };
-use ui_platform::{PlatformContext, WindowControlsPlacement, WindowMaterial};
+use ui_platform::{PlatformContext, WindowControlsPlacement};
 use ui_theme::{
-    AccentColor, ActiveThemeExt, AppearanceMode, ContinuousCornerSpec, ControlHeight, CornerCurve,
+    AccentColor, ActiveThemeExt, AppearanceMode, ContinuousCornerSpec, ControlHeight, GlassClarity,
     PhysicalPixelGrid, ThemeState, ThemeTokens,
 };
 
@@ -58,12 +60,6 @@ enum SidebarIcon {
     Clock,
     CheckCircle,
     Sliders,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OuterFrameMode {
-    CustomG4,
-    NativeDwm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,12 +111,9 @@ struct DemoApp {
     toast: Option<ToastNotice>,
 
     appearance: AppearanceChoice,
-    frame_mode: OuterFrameMode,
     outer_radius: f32,
     outer_rim: OuterRimStyle,
-    material: WindowMaterial,
     sidebar_style: SidebarStyle,
-    controls_style: WindowControlsStyle,
     glass_frost: f32,
 
     _subscriptions: Vec<Subscription>,
@@ -159,7 +152,7 @@ fn drag_spacer() -> gpui::Div {
         .window_control_area(WindowControlArea::Drag)
         .on_mouse_down(MouseButton::Left, |event, window, cx| {
             if event.click_count == 2 {
-                window.zoom_window();
+                PlatformContext::global(cx).toggle_maximize(window);
                 cx.stop_propagation();
             }
         })
@@ -190,427 +183,44 @@ fn g4_corners_fill_layer(
 }
 
 fn render_vector_icon(icon: SidebarIcon, color: Hsla) -> AnyElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| {
-            let ox = f32::from(bounds.origin.x);
-            let oy = f32::from(bounds.origin.y);
-            let w = f32::from(bounds.size.width);
-            let h = f32::from(bounds.size.height);
-            let sw = px(1.35);
-
-            match icon {
-                SidebarIcon::Inbox => {
-                    // Rounded tray outline
-                    let mut pb = PathBuilder::stroke(sw);
-                    pb.move_to(point(px(ox + w * 0.16), px(oy + h * 0.22)));
-                    pb.line_to(point(px(ox + w * 0.84), px(oy + h * 0.22)));
-                    pb.line_to(point(px(ox + w * 0.90), px(oy + h * 0.58)));
-                    pb.line_to(point(px(ox + w * 0.90), px(oy + h * 0.82)));
-                    pb.line_to(point(px(ox + w * 0.10), px(oy + h * 0.82)));
-                    pb.line_to(point(px(ox + w * 0.10), px(oy + h * 0.58)));
-                    pb.line_to(point(px(ox + w * 0.16), px(oy + h * 0.22)));
-                    if let Ok(path) = pb.build() {
-                        window.paint_path(path, color);
-                    }
-                    // Inner tray dip
-                    let mut tray = PathBuilder::stroke(sw);
-                    tray.move_to(point(px(ox + w * 0.11), px(oy + h * 0.58)));
-                    tray.line_to(point(px(ox + w * 0.34), px(oy + h * 0.58)));
-                    tray.line_to(point(px(ox + w * 0.41), px(oy + h * 0.69)));
-                    tray.line_to(point(px(ox + w * 0.59), px(oy + h * 0.69)));
-                    tray.line_to(point(px(ox + w * 0.66), px(oy + h * 0.58)));
-                    tray.line_to(point(px(ox + w * 0.89), px(oy + h * 0.58)));
-                    if let Ok(path) = tray.build() {
-                        window.paint_path(path, color);
-                    }
-                }
-                SidebarIcon::Clock => {
-                    let cx_p = ox + w * 0.5;
-                    let cy_p = oy + h * 0.5;
-                    let r = w.min(h) * 0.39;
-                    let mut ring = PathBuilder::stroke(sw);
-                    let steps = 20;
-                    for i in 0..=steps {
-                        let a = (i as f32 / steps as f32) * std::f32::consts::TAU;
-                        let pt = point(px(cx_p + r * a.cos()), px(cy_p + r * a.sin()));
-                        if i == 0 {
-                            ring.move_to(pt);
-                        } else {
-                            ring.line_to(pt);
-                        }
-                    }
-                    if let Ok(path) = ring.build() {
-                        window.paint_path(path, color);
-                    }
-                    let mut hands = PathBuilder::stroke(sw);
-                    hands.move_to(point(px(cx_p), px(cy_p - r * 0.55)));
-                    hands.line_to(point(px(cx_p), px(cy_p)));
-                    hands.line_to(point(px(cx_p + r * 0.45), px(cy_p + r * 0.22)));
-                    if let Ok(path) = hands.build() {
-                        window.paint_path(path, color);
-                    }
-                }
-                SidebarIcon::CheckCircle => {
-                    let cx_p = ox + w * 0.5;
-                    let cy_p = oy + h * 0.5;
-                    let r = w.min(h) * 0.39;
-                    let mut ring = PathBuilder::stroke(sw);
-                    let steps = 20;
-                    for i in 0..=steps {
-                        let a = (i as f32 / steps as f32) * std::f32::consts::TAU;
-                        let pt = point(px(cx_p + r * a.cos()), px(cy_p + r * a.sin()));
-                        if i == 0 {
-                            ring.move_to(pt);
-                        } else {
-                            ring.line_to(pt);
-                        }
-                    }
-                    if let Ok(path) = ring.build() {
-                        window.paint_path(path, color);
-                    }
-                    let mut check = PathBuilder::stroke(sw);
-                    check.move_to(point(px(ox + w * 0.32), px(oy + h * 0.52)));
-                    check.line_to(point(px(ox + w * 0.45), px(oy + h * 0.65)));
-                    check.line_to(point(px(ox + w * 0.69), px(oy + h * 0.38)));
-                    if let Ok(path) = check.build() {
-                        window.paint_path(path, color);
-                    }
-                }
-                SidebarIcon::Sliders => {
-                    let mut pb = PathBuilder::stroke(sw);
-                    for (y_frac, knob_frac) in [(0.30_f32, 0.38_f32), (0.70, 0.66)] {
-                        let y = oy + h * y_frac;
-                        let kx = ox + w * knob_frac;
-                        pb.move_to(point(px(ox + w * 0.12), px(y)));
-                        pb.line_to(point(px(kx - 2.2), px(y)));
-                        pb.move_to(point(px(kx + 2.2), px(y)));
-                        pb.line_to(point(px(ox + w * 0.88), px(y)));
-                        // Small vertical slider pill
-                        pb.move_to(point(px(kx), px(y - 2.4)));
-                        pb.line_to(point(px(kx), px(y + 2.4)));
-                    }
-                    if let Ok(path) = pb.build() {
-                        window.paint_path(path, color);
-                    }
-                }
-            }
-        },
-    )
-    .w(px(15.0))
-    .h(px(15.0))
-    .flex_shrink_0()
-    .into_any_element()
+    let name = match icon {
+        SidebarIcon::Inbox => IconName::Inbox,
+        SidebarIcon::Clock => IconName::Clock,
+        SidebarIcon::CheckCircle => IconName::CheckCircle,
+        SidebarIcon::Sliders => IconName::Sliders,
+    };
+    Icon::new(name)
+        .size(px(15.0))
+        .weight(IconWeight::Regular)
+        .color(color)
+        .into_any_element()
 }
 
 fn render_theme_icon(is_dark: bool, color: Hsla) -> AnyElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| {
-            let ox = f32::from(bounds.origin.x);
-            let oy = f32::from(bounds.origin.y);
-            let w = f32::from(bounds.size.width);
-            let h = f32::from(bounds.size.height);
-            let cx_p = ox + w * 0.5;
-            let cy_p = oy + h * 0.5;
-            let sw = px(1.3);
-
-            if is_dark {
-                // Sun glyph (click to switch to Light)
-                let r = w.min(h) * 0.22;
-                let mut ring = PathBuilder::stroke(sw);
-                let steps = 16;
-                for i in 0..=steps {
-                    let a = (i as f32 / steps as f32) * std::f32::consts::TAU;
-                    let pt = point(px(cx_p + r * a.cos()), px(cy_p + r * a.sin()));
-                    if i == 0 {
-                        ring.move_to(pt);
-                    } else {
-                        ring.line_to(pt);
-                    }
-                }
-                if let Ok(path) = ring.build() {
-                    window.paint_path(path, color);
-                }
-                let mut rays = PathBuilder::stroke(sw);
-                for i in 0..8 {
-                    let a = (i as f32 / 8.0) * std::f32::consts::TAU;
-                    let r0 = w.min(h) * 0.34;
-                    let r1 = w.min(h) * 0.44;
-                    rays.move_to(point(px(cx_p + r0 * a.cos()), px(cy_p + r0 * a.sin())));
-                    rays.line_to(point(px(cx_p + r1 * a.cos()), px(cy_p + r1 * a.sin())));
-                }
-                if let Ok(path) = rays.build() {
-                    window.paint_path(path, color);
-                }
-            } else {
-                // Exact geometric crescent moon via circle-circle intersection
-                let s = w.min(h);
-                let r1 = s * 0.40;
-                let dx = s * 0.24;
-                let dy = -s * 0.18;
-                let d = (dx * dx + dy * dy).sqrt();
-                let r2 = s * 0.34;
-                let base_ang = dy.atan2(dx);
-                let cos_a1 = ((r1 * r1 + d * d - r2 * r2) / (2.0 * r1 * d)).clamp(-1.0, 1.0);
-                let half_a1 = cos_a1.acos();
-
-                let p1_ang1 = base_ang + half_a1;
-                let p2_ang1 = base_ang - half_a1 + std::f32::consts::TAU;
-                let mut pb = PathBuilder::stroke(sw);
-                let steps = 20;
-                for i in 0..=steps {
-                    let t = i as f32 / steps as f32;
-                    let a = p1_ang1 + t * (p2_ang1 - p1_ang1);
-                    let pt = point(px(cx_p + r1 * a.cos()), px(cy_p + r1 * a.sin()));
-                    if i == 0 {
-                        pb.move_to(pt);
-                    } else {
-                        pb.line_to(pt);
-                    }
-                }
-
-                // Cutout arc from p2 back to p1 around (cx_p + dx, cy_p + dy)
-                let c2x = cx_p + dx;
-                let c2y = cy_p + dy;
-                let p1x = cx_p + r1 * p1_ang1.cos();
-                let p1y = cy_p + r1 * p1_ang1.sin();
-                let p2x = cx_p + r1 * p2_ang1.cos();
-                let p2y = cy_p + r1 * p2_ang1.sin();
-                let mut a2_start = (p2y - c2y).atan2(p2x - c2x);
-                let mut a2_end = (p1y - c2y).atan2(p1x - c2x);
-                while a2_start < a2_end {
-                    a2_start += std::f32::consts::TAU;
-                }
-                if a2_start - a2_end > std::f32::consts::PI {
-                    a2_end += std::f32::consts::TAU;
-                }
-                for i in 1..=14 {
-                    let t = i as f32 / 14.0;
-                    let a = a2_start + t * (a2_end - a2_start);
-                    pb.line_to(point(px(c2x + r2 * a.cos()), px(c2y + r2 * a.sin())));
-                }
-                pb.close();
-                if let Ok(path) = pb.build() {
-                    window.paint_path(path, color);
-                }
-            }
-        },
-    )
-    .w(px(14.0))
-    .h(px(14.0))
-    .flex_shrink_0()
-    .into_any_element()
-}
-
-/// macOS 27 Liquid Glass cohesive `30px` capsule platter hosting the 3 Windows 11
-/// caption controls (`28×24px` concentric pills with `3px` inset, matching `macos_ui_gallery_preview.html`).
-fn render_win11_window_controls(
-    tokens: &ThemeTokens,
-    grid: PhysicalPixelGrid,
-    is_maximized: bool,
-) -> impl IntoElement {
-    let platter_h = px(30.0);
-    let inset = px(3.0);
-    let inner_h = px(24.0);
-    let inner_r = px(12.0);
-    let inner_spec = tokens.concentric_capsule_corner(platter_h, inset);
-    let icon_color = tokens.text.titlebar;
-    let hover_bg = tokens.control.fill_ghost_hover;
-    let close_hover = Hsla::from(rgba(0xC42B1CFF));
-    let on_close_hover = tokens.text.on_accent;
-    let stroke = px(1.1);
-
-    glass_platter(tokens, grid, platter_h)
-        .flex_shrink_0()
-        // Minimize pill (28×24px concentric capsule)
-        .child(
-            div()
-                .id("demo-win-min")
-                .relative()
-                .w(px(28.0))
-                .h(inner_h)
-                .rounded(inner_r)
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .justify_center()
-                .window_control_area(WindowControlArea::Min)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(|_, window, _| window.minimize_window())
-                .child(interactive_continuous_layer(
-                    inner_spec,
-                    gpui::transparent_black(),
-                    hover_bg,
-                    false,
-                    None,
-                    None,
-                ))
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds, (), window, _| {
-                            let cx_p =
-                                f32::from(bounds.origin.x) + f32::from(bounds.size.width) * 0.5;
-                            let cy_p =
-                                f32::from(bounds.origin.y) + f32::from(bounds.size.height) * 0.5;
-                            let mut pb = PathBuilder::stroke(stroke);
-                            pb.move_to(point(px(cx_p - 4.0), px(cy_p)));
-                            pb.line_to(point(px(cx_p + 4.0), px(cy_p)));
-                            if let Ok(path) = pb.build() {
-                                window.paint_path(path, icon_color);
-                            }
-                        },
-                    )
-                    .relative()
-                    .size_full(),
-                ),
-        )
-        // Maximize / Snap Layouts pill (28×24px concentric capsule)
-        .child(
-            div()
-                .id("demo-win-max")
-                .relative()
-                .w(px(28.0))
-                .h(inner_h)
-                .rounded(inner_r)
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .justify_center()
-                .window_control_area(WindowControlArea::Max)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(|_, window, _| window.zoom_window())
-                .child(interactive_continuous_layer(
-                    inner_spec,
-                    gpui::transparent_black(),
-                    hover_bg,
-                    false,
-                    None,
-                    None,
-                ))
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds, (), window, _| {
-                            let cx_p =
-                                f32::from(bounds.origin.x) + f32::from(bounds.size.width) * 0.5;
-                            let cy_p =
-                                f32::from(bounds.origin.y) + f32::from(bounds.size.height) * 0.5;
-                            let mut pb = PathBuilder::stroke(stroke);
-                            if is_maximized {
-                                let x0 = cx_p - 4.0;
-                                let y0 = cy_p - 2.5;
-                                pb.move_to(point(px(x0), px(y0)));
-                                pb.line_to(point(px(x0 + 6.0), px(y0)));
-                                pb.line_to(point(px(x0 + 6.0), px(y0 + 6.0)));
-                                pb.line_to(point(px(x0), px(y0 + 6.0)));
-                                pb.line_to(point(px(x0), px(y0)));
-                                pb.move_to(point(px(x0 + 2.0), px(y0)));
-                                pb.line_to(point(px(x0 + 2.0), px(y0 - 2.0)));
-                                pb.line_to(point(px(x0 + 8.0), px(y0 - 2.0)));
-                                pb.line_to(point(px(x0 + 8.0), px(y0 + 4.0)));
-                                pb.line_to(point(px(x0 + 6.0), px(y0 + 4.0)));
-                            } else {
-                                let half = 3.75;
-                                pb.move_to(point(px(cx_p - half), px(cy_p - half)));
-                                pb.line_to(point(px(cx_p + half), px(cy_p - half)));
-                                pb.line_to(point(px(cx_p + half), px(cy_p + half)));
-                                pb.line_to(point(px(cx_p - half), px(cy_p + half)));
-                                pb.line_to(point(px(cx_p - half), px(cy_p - half)));
-                            }
-                            if let Ok(path) = pb.build() {
-                                window.paint_path(path, icon_color);
-                            }
-                        },
-                    )
-                    .relative()
-                    .size_full(),
-                ),
-        )
-        // Close pill (28×24px concentric capsule, #C42B1C red hover + white ×)
-        .child(
-            div()
-                .id("demo-win-close")
-                .relative()
-                .w(px(28.0))
-                .h(inner_h)
-                .rounded(inner_r)
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .justify_center()
-                .window_control_area(WindowControlArea::Close)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(|_, window, _| window.remove_window())
-                .child(interactive_continuous_layer(
-                    inner_spec,
-                    gpui::transparent_black(),
-                    close_hover,
-                    false,
-                    None,
-                    None,
-                ))
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds, (), window, _| {
-                            let hovered = bounds.contains(&window.mouse_position());
-                            let color = if hovered { on_close_hover } else { icon_color };
-                            let cx_p =
-                                f32::from(bounds.origin.x) + f32::from(bounds.size.width) * 0.5;
-                            let cy_p =
-                                f32::from(bounds.origin.y) + f32::from(bounds.size.height) * 0.5;
-                            let half = 3.6;
-                            let mut pb = PathBuilder::stroke(px(1.3));
-                            pb.move_to(point(px(cx_p - half), px(cy_p - half)));
-                            pb.line_to(point(px(cx_p + half), px(cy_p + half)));
-                            pb.move_to(point(px(cx_p + half), px(cy_p - half)));
-                            pb.line_to(point(px(cx_p - half), px(cy_p + half)));
-                            if let Ok(path) = pb.build() {
-                                window.paint_path(path, color);
-                            }
-                        },
-                    )
-                    .relative()
-                    .size_full(),
-                ),
-        )
+    let name = if is_dark { IconName::Sun } else { IconName::Moon };
+    Icon::new(name)
+        .size(px(14.0))
+        .weight(IconWeight::Regular)
+        .color(color)
+        .into_any_element()
 }
 
 impl DemoApp {
     fn effective_outer_radius(&self, window: &Window) -> Pixels {
-        if self.frame_mode == OuterFrameMode::CustomG4 && !window.is_maximized() {
+        if !window.is_maximized() && !window.is_fullscreen() {
             px(self.outer_radius)
         } else {
             px(0.0)
         }
     }
 
-    fn sync_window_frame(
-        frame_mode: OuterFrameMode,
-        material: WindowMaterial,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
+    fn sync_window_frame(window: &mut Window, cx: &mut App) {
         let is_dark = cx.theme_tokens().mode.is_dark();
         let is_active = cx.theme_tokens().activity.is_active();
-        let platform = PlatformContext::global(cx);
-        match frame_mode {
-            OuterFrameMode::CustomG4 => {
-                platform.apply_transparent_custom_frame(window, is_dark, is_active);
-                cx.update_global::<ThemeState, _>(|theme, cx| {
-                    theme.set_backdrop_translucent(false, cx);
-                });
-            }
-            OuterFrameMode::NativeDwm => {
-                let resolution =
-                    platform.apply_window_material(window, material, is_dark, is_active);
-                cx.update_global::<ThemeState, _>(|theme, cx| {
-                    theme.set_backdrop_translucent(resolution.translucent_active, cx);
-                });
-            }
-        }
+        PlatformContext::global(cx).apply_transparent_custom_frame(window, is_dark, is_active);
+        cx.update_global::<ThemeState, _>(|theme, cx| {
+            theme.set_backdrop_translucent(false, cx);
+        });
     }
 
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -625,9 +235,7 @@ impl DemoApp {
             }
             theme.set_window_active(active, cx);
         });
-        let frame_mode = OuterFrameMode::CustomG4;
-        let material = WindowMaterial::Opaque;
-        Self::sync_window_frame(frame_mode, material, window, cx);
+        Self::sync_window_frame(window, cx);
         let glass_frost = cx.theme_tokens().glass_frost;
 
         let focus = cx.focus_handle();
@@ -641,21 +249,21 @@ impl DemoApp {
         let modal_note_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("添加简短备注或上下文（可选）…"));
 
-        let sub_activation = cx.observe_window_activation(window, |this, window, cx| {
+        let sub_activation = cx.observe_window_activation(window, |_this, window, cx| {
             let active = window.is_window_active();
             cx.update_global::<ThemeState, _>(|theme, cx| {
                 theme.set_window_active(active, cx);
             });
-            Self::sync_window_frame(this.frame_mode, this.material, window, cx);
+            Self::sync_window_frame(window, cx);
             cx.notify();
         });
 
-        let sub_appearance = cx.observe_window_appearance(window, |this, window, cx| {
+        let sub_appearance = cx.observe_window_appearance(window, |_this, window, cx| {
             let appearance = window.appearance();
             cx.update_global::<ThemeState, _>(|theme, cx| {
                 theme.sync_system_appearance(appearance, cx);
             });
-            Self::sync_window_frame(this.frame_mode, this.material, window, cx);
+            Self::sync_window_frame(window, cx);
             cx.notify();
         });
 
@@ -668,11 +276,15 @@ impl DemoApp {
             cx.notify();
         });
 
+        let sub_theme = cx.observe_global::<ThemeState>(|_this, cx| {
+            cx.notify();
+        });
+
         let mut tasks = vec![
             TaskItem {
                 id: 1,
-                title: "通栏半透明侧边栏与统一自绘材质".into(),
-                note: "通栏侧边栏共享层级、几何与色彩；系统支持时保留原生窗口操作。".into(),
+                title: "同心悬浮液态玻璃侧边栏与纯硬件 G⁴ 窗口".into(),
+                note: "悬浮侧边栏严格按法向等距内偏对齐外框，底板为统一纯净平铺表面。".into(),
                 tag: FinderTagColor::Blue,
                 completed: false,
                 pinned: true,
@@ -690,7 +302,7 @@ impl DemoApp {
             TaskItem {
                 id: 3,
                 title: "体验 macOS 系统设置风格外观面板".into(),
-                note: "在左下角「外观与窗口」可切换浅色/深色/自动缩略图、7 种强调色与可选系统背景材质。".into(),
+                note: "在左下角「外观与窗口」可切换浅色/深色/自动缩略图、7 种强调色与外框圆角半径。".into(),
                 tag: FinderTagColor::Purple,
                 completed: false,
                 pinned: false,
@@ -698,8 +310,8 @@ impl DemoApp {
             },
             TaskItem {
                 id: 4,
-                title: "生成独立 Windows 11 Release 可执行文件".into(),
-                note: "内嵌 Open Sans / Noto Sans Mono 开源字体；中文优先使用 Noto Sans CJK SC。".into(),
+                title: "独立单文件 Windows 11 Release 可执行程序".into(),
+                note: "内嵌 Apple SF Pro / SF Mono 原生字体；中英文混排清晰对齐。".into(),
                 tag: FinderTagColor::Green,
                 completed: true,
                 pinned: false,
@@ -741,14 +353,17 @@ impl DemoApp {
                 Some(AppearanceMode::Dark) => AppearanceChoice::Dark,
                 None => AppearanceChoice::System,
             },
-            frame_mode,
             outer_radius: 26.0,
             outer_rim: OuterRimStyle::Specular,
-            material,
-            sidebar_style: SidebarStyle::EdgeToEdge,
-            controls_style: WindowControlsStyle::MacosTrafficLights,
+            sidebar_style: SidebarStyle::Floating,
             glass_frost,
-            _subscriptions: vec![sub_activation, sub_appearance, sub_display, sub_search],
+            _subscriptions: vec![
+                sub_activation,
+                sub_appearance,
+                sub_display,
+                sub_search,
+                sub_theme,
+            ],
         }
     }
 
@@ -918,7 +533,7 @@ impl DemoApp {
             AppearanceChoice::Light => theme.set_appearance(AppearanceMode::Light, false, cx),
             AppearanceChoice::Dark => theme.set_appearance(AppearanceMode::Dark, false, cx),
         });
-        Self::sync_window_frame(self.frame_mode, self.material, window, cx);
+        Self::sync_window_frame(window, cx);
         cx.notify();
     }
 
@@ -957,31 +572,48 @@ impl DemoApp {
             tokens.text.secondary
         };
 
-        div()
-            .id(id.into())
+        let selected_border = if selected && tokens.mode.is_dark() {
+            Some((tokens.control.accent_tinted_rim, px(1.0)))
+        } else {
+            None
+        };
+
+        let focus_tokens = tokens.clone();
+        gpui_base::Button::new(id.into())
+            .selected(selected)
+            .accessibility_label(label)
             .relative()
             .w_full()
             .h(px(30.0))
             .px(px(10.0))
+            .rounded(px(10.0))
             .cursor_pointer()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(9.0))
             .hover(|s| s)
+            .focus_visible(move |s| ui_kit::focus::apply_focus_ring(s, &focus_tokens))
             .child(interactive_continuous_layer(
-                corner, bg, hover_bg, false, None, None,
+                corner,
+                bg,
+                hover_bg,
+                false,
+                selected_border,
+                None,
             ))
             .on_click(move |_, _, cx| {
                 e.update(cx, |this, cx| on_click(this, cx));
             })
-            .child(div().relative().child(icon))
+            .child(div().relative().flex_shrink_0().child(icon))
             .child(
                 div()
                     .relative()
                     .flex_1()
                     .min_w_0()
+                    .truncate()
                     .text_size(px(13.0))
+                    .line_height(px(18.0))
                     .font_weight(if selected {
                         FontWeight::SEMIBOLD
                     } else {
@@ -994,7 +626,11 @@ impl DemoApp {
                 row.child(
                     div()
                         .relative()
-                        .text_size(px(11.5))
+                        .flex_shrink_0()
+                        .min_w(px(16.0))
+                        .text_right()
+                        .text_size(px(11.0))
+                        .line_height(px(14.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(badge_color)
                         .child(count.to_string()),
@@ -1019,16 +655,16 @@ impl DemoApp {
         let insets = PlatformContext::global(cx)
             .titlebar_insets(window.is_maximized(), window.is_fullscreen());
         let native_traffic_lights = insets.placement == WindowControlsPlacement::LeadingNative;
-        let show_traffic_lights = self.controls_style == WindowControlsStyle::MacosTrafficLights
-            && insets.render_custom_window_controls;
+        let show_traffic_lights = insets.render_custom_window_controls;
 
 
         let section_header = |title: &'static str| {
             div()
                 .px(px(10.0))
-                .pt(px(8.0))
+                .pt(px(10.0))
                 .pb(px(4.0))
                 .text_size(px(11.0))
+                .line_height(px(14.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tokens.text.secondary)
                 .child(title)
@@ -1053,11 +689,15 @@ impl DemoApp {
                 .justify_center()
                 .child(
                     div()
+                        .relative()
                         .w(px(8.0))
                         .h(px(8.0))
-                        .rounded(px(999.0))
-                        .border(px(1.3))
-                        .border_color(tokens.text.secondary),
+                        .child(continuous_layer(
+                            ContinuousCornerSpec::circle(px(8.0)),
+                            None,
+                            Some((tokens.text.secondary, px(1.3))),
+                            None,
+                        )),
                 )
                 .into_any_element(),
             "全部标签",
@@ -1086,7 +726,7 @@ impl DemoApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(TagDot::new(tag).on_selection(selected))
+                    .child(TagDot::new(tag))
                     .into_any_element(),
                 label,
                 Some(count),
@@ -1103,16 +743,29 @@ impl DemoApp {
             ));
         }
 
+        let is_floating = self.sidebar_style == SidebarStyle::Floating;
+        let outer_r = self.effective_outer_radius(window);
+        let outer_spec = tokens.corner(outer_r);
+        let sb_pad = grid.snap(px(8.0));
+        let top_bar_h = if is_floating {
+            px(52.0) - sb_pad
+        } else {
+            px(52.0)
+        };
+
         let sidebar_inner = div()
             .relative()
             .flex_1()
+            .min_w_0()
+            .w_full()
             .h_full()
+            .overflow_hidden()
             .flex()
             .flex_col()
-            // Top macOS chrome zone (52px tall, matches right toolbar height seamlessly!)
+            // Top macOS chrome zone (aligns optically on exact same axis as the right 52px toolbar)
             .child(
                 div()
-                    .h(px(52.0))
+                    .h(top_bar_h)
                     .w_full()
                     .flex_shrink_0()
                     .flex()
@@ -1124,13 +777,14 @@ impl DemoApp {
                         bar.child(div().w(insets.leading).h_full().flex_shrink_0())
                     })
                     .when(show_traffic_lights, |bar| {
-                        bar.child(div().pl(px(6.0)).h_full().child(TrafficLights::new()))
+                        bar.child(div().pl(grid.snap(px(6.0))).h_full().child(TrafficLights::new()))
                     })
                     .when(!show_traffic_lights, |bar| {
                         bar.child(
                             div()
                                 .pl(px(16.0))
-                                .text_size(px(13.5))
+                                .text_size(px(14.0))
+                                .line_height(px(18.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens.text.titlebar)
                                 .child("Focus Desk"),
@@ -1138,87 +792,128 @@ impl DemoApp {
                     })
                     .child(drag_spacer().flex_1()),
             )
-            // Navigation sections
+            // Navigation sections (single inner wrapper prevents Taffy flex-shrink overlap)
             .child(
                 div()
+                    .id("demo-sidebar-nav")
                     .flex_1()
                     .min_h_0()
-                    .px(px(10.0))
-                    .pb(px(10.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(section_header("任务视图"))
-                    .child(self.render_sidebar_row(
-                        "sb-nav-all",
-                        render_vector_icon(SidebarIcon::Inbox, icon_color(self.nav == NavSection::All)),
-                        "全部任务",
-                        Some(total),
-                        self.nav == NavSection::All,
-                        &tokens,
-                        |this, cx| {
-                            this.nav = NavSection::All;
-                            cx.notify();
-                        },
-                        cx,
-                    ))
-                    .child(self.render_sidebar_row(
-                        "sb-nav-active",
-                        render_vector_icon(
-                            SidebarIcon::Clock,
-                            icon_color(self.nav == NavSection::Active),
-                        ),
-                        "进行中",
-                        Some(active),
-                        self.nav == NavSection::Active,
-                        &tokens,
-                        |this, cx| {
-                            this.nav = NavSection::Active;
-                            cx.notify();
-                        },
-                        cx,
-                    ))
-                    .child(self.render_sidebar_row(
-                        "sb-nav-done",
-                        render_vector_icon(
-                            SidebarIcon::CheckCircle,
-                            icon_color(self.nav == NavSection::Completed),
-                        ),
-                        "已完成",
-                        Some(done),
-                        self.nav == NavSection::Completed,
-                        &tokens,
-                        |this, cx| {
-                            this.nav = NavSection::Completed;
-                            cx.notify();
-                        },
-                        cx,
-                    ))
-                    .child(section_header("标签"))
-                    .child(tag_rows)
-                    .child(section_header("偏好"))
-                    .child(self.render_sidebar_row(
-                        "sb-nav-settings",
-                        render_vector_icon(
-                            SidebarIcon::Sliders,
-                            icon_color(self.nav == NavSection::Settings),
-                        ),
-                        "外观与窗口",
-                        None,
-                        self.nav == NavSection::Settings,
-                        &tokens,
-                        |this, cx| {
-                            this.nav = NavSection::Settings;
-                            cx.notify();
-                        },
-                        cx,
-                    )),
+                    .w_full()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .px(px(10.0))
+                            .pb(px(10.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(section_header("任务视图"))
+                            .child(self.render_sidebar_row(
+                                "sb-nav-all",
+                                render_vector_icon(
+                                    SidebarIcon::Inbox,
+                                    icon_color(self.nav == NavSection::All),
+                                ),
+                                "全部任务",
+                                Some(total),
+                                self.nav == NavSection::All,
+                                &tokens,
+                                |this, cx| {
+                                    this.nav = NavSection::All;
+                                    cx.notify();
+                                },
+                                cx,
+                            ))
+                            .child(self.render_sidebar_row(
+                                "sb-nav-active",
+                                render_vector_icon(
+                                    SidebarIcon::Clock,
+                                    icon_color(self.nav == NavSection::Active),
+                                ),
+                                "进行中",
+                                Some(active),
+                                self.nav == NavSection::Active,
+                                &tokens,
+                                |this, cx| {
+                                    this.nav = NavSection::Active;
+                                    cx.notify();
+                                },
+                                cx,
+                            ))
+                            .child(self.render_sidebar_row(
+                                "sb-nav-done",
+                                render_vector_icon(
+                                    SidebarIcon::CheckCircle,
+                                    icon_color(self.nav == NavSection::Completed),
+                                ),
+                                "已完成",
+                                Some(done),
+                                self.nav == NavSection::Completed,
+                                &tokens,
+                                |this, cx| {
+                                    this.nav = NavSection::Completed;
+                                    cx.notify();
+                                },
+                                cx,
+                            ))
+                            .child(section_header("标签"))
+                            .child(tag_rows)
+                            .child(section_header("偏好"))
+                            .child(self.render_sidebar_row(
+                                "sb-nav-settings",
+                                render_vector_icon(
+                                    SidebarIcon::Sliders,
+                                    icon_color(self.nav == NavSection::Settings),
+                                ),
+                                "外观与窗口",
+                                None,
+                                self.nav == NavSection::Settings,
+                                &tokens,
+                                |this, cx| {
+                                    this.nav = NavSection::Settings;
+                                    cx.notify();
+                                },
+                                cx,
+                            )),
+                    ),
             )
-            // Completion progress footer card (concentric with bottom-left window corner: 12px pad + inner R = outer R)
+            // Completion progress footer card — mathematically concentric with outer window & floating sidebar
             .child({
-                let footer_pad = px(12.0);
-                let outer_r: f32 = self.effective_outer_radius(window).into();
-                let card_r = px((outer_r - 12.0).max(10.0));
+                let footer_pad = if is_floating {
+                    grid.snap(px(8.0))
+                } else {
+                    grid.snap(px(12.0))
+                };
+                let total_inset = if is_floating {
+                    sb_pad + footer_pad
+                } else {
+                    footer_pad
+                };
+                let outer_r_f32: f32 = outer_r.into();
+                let total_inset_f32: f32 = total_inset.into();
+                let (card_spec, card_dilate, card_r) =
+                    if !window.is_maximized() && outer_r_f32 >= total_inset_f32 + 6.0 {
+                        (
+                            outer_spec.inset(total_inset),
+                            total_inset,
+                            px(outer_r_f32 - total_inset_f32),
+                        )
+                    } else {
+                        let fallback_r = if is_floating {
+                            let sb_r = if !window.is_maximized() && outer_r_f32 > f32::from(sb_pad) + 6.0 {
+                                outer_r_f32 - f32::from(sb_pad)
+                            } else {
+                                14.0
+                            };
+                            px((sb_r - f32::from(footer_pad)).max(6.0))
+                        } else {
+                            px((outer_r_f32 - f32::from(footer_pad)).max(8.0))
+                        };
+                        (tokens.corner(fallback_r), px(0.0), fallback_r)
+                    };
                 div()
                     .px(footer_pad)
                     .pb(footer_pad)
@@ -1231,11 +926,15 @@ impl DemoApp {
                             .flex()
                             .flex_col()
                             .gap(px(7.0))
-                            .child(continuous_layer(
-                                tokens.corner(card_r),
-                                Some(tokens.control.track_well),
-                                Some((tokens.border.subtle, hairline)),
-                                None,
+                            .child(concentric_liquid_glass_layer(
+                                card_spec,
+                                card_dilate,
+                                tokens.glass.platter_bg,
+                                tokens.glass.platter_top_sheen,
+                                tokens.glass.platter_outer_rim,
+                                tokens.glass.platter_specular_rim,
+                                tokens.glass.platter_specular_fade,
+                                hairline,
                             ))
                             .child(
                                 div()
@@ -1244,18 +943,29 @@ impl DemoApp {
                                     .flex_row()
                                     .items_center()
                                     .justify_between()
-                                    .text_size(px(11.5))
                                     .child(
                                         div()
-                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_size(px(11.0))
+                                            .line_height(px(14.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(tokens.text.secondary)
                                             .child("整体进度"),
                                     )
                                     .child(
                                         div()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(tokens.text.primary)
-                                            .child(format!("{:.0}%", ratio * 100.0)),
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap(px(5.0))
+                                            .child(CircularProgress::small(ratio))
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.0))
+                                                    .line_height(px(16.0))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(tokens.text.primary)
+                                                    .child(format!("{:.0}%", ratio * 100.0)),
+                                            ),
                                     ),
                             )
                             .child(div().relative().child(ProgressBar::new(ratio).height(px(5.0))))
@@ -1263,19 +973,20 @@ impl DemoApp {
                                 div()
                                     .relative()
                                     .text_size(px(11.0))
+                                    .line_height(px(14.0))
                                     .text_color(tokens.text.secondary)
                                     .child(format!("已完成 {} / {} 项任务", done, total)),
                             ),
                     )
             });
 
-        let outer_spec = tokens.corner(self.effective_outer_radius(window));
         match self.sidebar_style {
             SidebarStyle::EdgeToEdge => div()
                 .relative()
-                .w(px(232.0))
+                .w(px(236.0))
                 .h_full()
                 .flex_shrink_0()
+                .overflow_hidden()
                 .flex()
                 .flex_row()
                 .child(g4_corners_fill_layer(
@@ -1297,42 +1008,41 @@ impl DemoApp {
                 )
                 .into_any_element(),
             SidebarStyle::Floating => {
-                let radius = tokens.radius.floating_sidebar;
-                let spec = tokens.corner(radius);
+                // Exact normal-offset G⁴ contour concentric with the outer window (`0.000px` corner
+                // gap drift at every angle), floating ABOVE the unified seamless window canvas with
+                // full unclipped drop shadow and zero right-edge splice.
+                let outer_r_f32: f32 = outer_r.into();
+                let sb_pad_f32: f32 = sb_pad.into();
+                let (sb_spec, sb_dilate, sb_r) =
+                    if !window.is_maximized() && outer_r_f32 > sb_pad_f32 + 6.0 {
+                        (
+                            outer_spec.inset(sb_pad),
+                            sb_pad,
+                            px(outer_r_f32 - sb_pad_f32),
+                        )
+                    } else {
+                        let r = px(14.0);
+                        (tokens.corner(r), px(0.0), r)
+                    };
+                let shadow_r = px(f32::from(sb_r) * 1.15);
                 div()
                     .relative()
-                    .w(px(240.0))
-                    .h_full()
-                    .flex_shrink_0()
-                    .p(px(10.0))
-                    .pr(px(0.0))
-                    .child(g4_corners_fill_layer(
-                        outer_spec,
-                        sidebar_background(&tokens),
-                        true,
-                        false,
-                        false,
-                        true,
+                    .size_full()
+                    .rounded(shadow_r)
+                    .flex()
+                    .flex_col()
+                    .shadow(tokens.glass.floating_sidebar_shadow.clone())
+                    .child(concentric_liquid_glass_layer(
+                        sb_spec,
+                        sb_dilate,
+                        tokens.glass.floating_sidebar_bg,
+                        tokens.glass.platter_top_sheen,
+                        tokens.glass.platter_outer_rim,
+                        tokens.glass.platter_specular_rim,
+                        tokens.glass.platter_specular_fade,
+                        hairline,
                     ))
-                    .child(
-                        div()
-                            .relative()
-                            .size_full()
-                            .rounded(radius)
-                            .flex()
-                            .flex_col()
-                            .shadow(tokens.glass.floating_sidebar_shadow.clone())
-                            .child(liquid_glass_layer(
-                                spec,
-                                tokens.glass.floating_sidebar_bg,
-                                tokens.glass.platter_top_sheen,
-                                tokens.glass.platter_outer_rim,
-                                tokens.glass.platter_specular_rim,
-                                tokens.glass.platter_specular_fade,
-                                hairline,
-                            ))
-                            .child(sidebar_inner),
-                    )
+                    .child(sidebar_inner)
                     .into_any_element()
             }
         }
@@ -1347,11 +1057,6 @@ impl DemoApp {
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
         let is_dark = tokens.mode.is_dark();
-        let is_maximized = window.is_maximized();
-        let insets = PlatformContext::global(cx)
-            .titlebar_insets(is_maximized, window.is_fullscreen());
-        let show_win11 = self.controls_style != WindowControlsStyle::MacosTrafficLights
-            && insets.render_custom_window_controls;
 
         let visible_count = self.filtered_tasks().len();
         let (title, subtitle) = match self.nav {
@@ -1363,17 +1068,18 @@ impl DemoApp {
             ),
             NavSection::Active => ("进行中", format!("{} 项待完成", visible_count)),
             NavSection::Completed => ("已完成", format!("{} 项已归档", visible_count)),
-            NavSection::Settings => ("外观与窗口", "主题、强调色与可选系统背景".into()),
+            NavSection::Settings => ("外观与窗口", "主题、强调色与纯硬件 G⁴ 轮廓".into()),
         };
 
         let entity_theme = cx.entity().clone();
         let modal_handle = self.modal_handle.clone();
         let icon_fg = tokens.text.secondary;
+        let is_floating = self.sidebar_style == SidebarStyle::Floating;
         let outer_spec = tokens.corner(self.effective_outer_radius(window));
-        let toolbar_bg = if self.nav == NavSection::Settings {
-            tokens.surface.l1_content
+        let toolbar_bg: Background = if self.nav == NavSection::Settings {
+            tokens.surface.l1_content.into()
         } else {
-            tokens.surface.l1_card
+            tokens.surface.l1_card.into()
         };
 
         div()
@@ -1383,14 +1089,18 @@ impl DemoApp {
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .child(g4_corners_fill_layer(
-                outer_spec,
-                toolbar_bg,
-                false,
-                true,
-                false,
-                false,
-            ))
+            // In Floating mode, let the unified seamless window canvas flow uninterrupted under
+            // the toolbar so there is zero vertical seam at the floating sidebar's right edge.
+            .when(!is_floating, |bar| {
+                bar.child(g4_corners_fill_layer(
+                    outer_spec,
+                    toolbar_bg,
+                    false,
+                    true,
+                    false,
+                    false,
+                ))
+            })
             .child(
                 div()
                     .relative()
@@ -1399,103 +1109,147 @@ impl DemoApp {
                     .flex()
                     .flex_row()
                     .items_center()
-                    // Title + subtle subtitle
+                    // Title + subtle subtitle (centered cleanly on CJK optical axis, truncates at 860px)
                     .child(
                         drag_spacer()
+                            .min_w_0()
+                            .overflow_hidden()
                             .pl(px(20.0))
                             .pr(px(12.0))
                             .flex()
                             .flex_row()
-                            .items_baseline()
+                            .items_center()
                             .gap(px(10.0))
                             .child(
                                 div()
-                                    .text_size(px(15.5))
+                                    .flex_shrink_0()
+                                    .text_size(px(16.0))
+                                    .line_height(px(20.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(tokens.text.primary)
                                     .child(title),
                             )
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .pt(px(1.0))
                                     .text_size(px(12.0))
+                                    .line_height(px(16.0))
                                     .text_color(tokens.text.secondary)
                                     .child(subtitle),
                             ),
                     )
                     // Draggable empty space
                     .child(drag_spacer().flex_1())
-                    // Right toolbar controls
+                    // Right toolbar controls (unified 25px macOS desktop regular control scale)
                     .child(
                         div()
+                            .flex_shrink_0()
                             .flex()
                             .flex_row()
                             .items_center()
                             .gap(px(8.0))
-                            .pr(if show_win11 { px(8.0) } else { px(12.0) })
+                            .pr(px(16.0))
                             .when(self.nav != NavSection::Settings, |bar| {
                                 bar.child(
-                                    div().w(px(210.0)).child(
-                                        TextField::new("demo-search", &self.search_input, chosen_height(30))
+                                    div().w(px(180.0)).child(
+                                        TextField::new("demo-search", &self.search_input, chosen_height(25))
                                             .search()
                                             .clear_accessibility_label("清除搜索")
                                             .accessibility_label("搜索任务"),
                                     ),
                                 )
                             })
-                            // Subtle G⁴ capsule icon button for quick Light/Dark toggle
-                            .child(
+                            // Crisp 25×25 circular Liquid Glass icon button matching adjacent 25px controls
+                            .child({
+                                let focus_tokens = tokens.clone();
+                                let tip_text = if is_dark {
+                                    "切换至浅色外观"
+                                } else {
+                                    "切换至深色外观"
+                                };
+                                let orb_top = Hsla {
+                                    a: (tokens.glass.platter_bg.a + 0.14).min(0.96),
+                                    ..tokens.glass.platter_bg
+                                };
                                 div()
-                                    .id("toolbar-theme-toggle")
-                                    .relative()
-                                    .w(px(34.0))
-                                    .h(px(28.0))
-                                    .cursor_pointer()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .hover(|s| s)
-                                    .child(interactive_continuous_layer(
-                                        tokens.capsule_corner(px(28.0)),
-                                        gpui::transparent_black(),
-                                        tokens.control.fill_ghost_hover,
-                                        false,
-                                        None,
-                                        None,
-                                    ))
-                                    .on_click(move |_, window, cx| {
-                                        let next = if is_dark {
-                                            AppearanceChoice::Light
-                                        } else {
-                                            AppearanceChoice::Dark
-                                        };
-                                        entity_theme.update(cx, |this, cx| {
-                                            this.set_appearance_choice(next, window, cx);
-                                        });
-                                    })
-                                    .child(div().relative().child(render_theme_icon(is_dark, icon_fg))),
-                            )
+                                    .id("toolbar-theme-toggle-wrap")
+                                    .tooltip(Tooltip::builder(tip_text))
+                                    .child(
+                                        gpui_base::Button::new("toolbar-theme-toggle")
+                                            .accessibility_label(tip_text)
+                                            .relative()
+                                            .w(px(25.0))
+                                            .h(px(25.0))
+                                            .rounded(px(12.5))
+                                            .shadow(tokens.glass.platter_shadow.clone())
+                                            .cursor_pointer()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .hover(|s| s)
+                                            .focus_visible(move |s| {
+                                                ui_kit::focus::apply_focus_ring(s, &focus_tokens)
+                                            })
+                                            .child(interactive_glass_layer(
+                                                ContinuousCornerSpec::circle(px(25.0)),
+                                                orb_top,
+                                                tokens.glass.platter_bg,
+                                                tokens.glass.platter_hover_bg,
+                                                tokens.glass.platter_hover_bg,
+                                                tokens.glass.platter_bottom_shade,
+                                                tokens.glass.platter_outer_rim,
+                                                tokens.glass.platter_specular_rim,
+                                                tokens.glass.platter_specular_fade,
+                                                hairline,
+                                                false,
+                                            ))
+                                            .on_click(move |_, window, cx| {
+                                                let next = if is_dark {
+                                                    AppearanceChoice::Light
+                                                } else {
+                                                    AppearanceChoice::Dark
+                                                };
+                                                entity_theme.update(cx, |this, cx| {
+                                                    this.set_appearance_choice(next, window, cx);
+                                                });
+                                            })
+                                            .child(
+                                                div()
+                                                    .relative()
+                                                    .child(render_theme_icon(is_dark, icon_fg)),
+                                            ),
+                                    )
+                            })
                             .when(self.nav != NavSection::Settings, |bar| {
                                 bar.child(
-                                    Button::new("toolbar-new-task", "+ 新建", chosen_height(30))
-                                        .tinted()
-                                        .on_click(move |_, window, cx| {
-                                            modal_handle.open(window, cx);
-                                        }),
+                                    div()
+                                        .id("toolbar-new-task-wrap")
+                                        .tooltip(Tooltip::builder("创建新任务"))
+                                        .child(
+                                            Button::new(
+                                                "toolbar-new-task",
+                                                "+ 新建",
+                                                chosen_height(25),
+                                            )
+                                            .primary()
+                                            .on_click(move |_, window, cx| {
+                                                modal_handle.open(window, cx);
+                                            }),
+                                        ),
                                 )
                             }),
-                    )
-                    .when(show_win11, |bar| {
-                        bar.child(
-                            div()
-                                .pr(px(11.0))
-                                .flex()
-                                .items_center()
-                                .child(render_win11_window_controls(&tokens, grid, is_maximized)),
-                        )
-                    }),
+                    ),
             )
-            // Crisp 1 physical-pixel toolbar bottom hairline
-            .child(div().w_full().h(hairline).bg(tokens.border.hairline))
+            // Crisp 1 physical-pixel toolbar bottom hairline — inset cleanly in Floating mode so
+            // it never collides into the floating Liquid Glass sidebar's right border.
+            .child(
+                div()
+                    .w_full()
+                    .when(is_floating, |el| el.px(px(16.0)))
+                    .child(div().w_full().h(hairline).bg(tokens.border.hairline)),
+            )
     }
 
     fn render_tasks_workspace(
@@ -1582,19 +1336,24 @@ impl DemoApp {
                             });
                         })
                         .child(
-                            div().relative().pt(px(2.0)).child(
-                                Checkbox::new(
-                                    format!("task-check-{}", id),
-                                    if task.completed {
-                                        CheckboxState::Checked
-                                    } else {
-                                        CheckboxState::Unchecked
-                                    },
-                                )
-                                .on_change(move |_, _, _, cx| {
-                                    e_toggle.update(cx, |this, cx| this.toggle_completed(id, cx));
-                                }),
-                            ),
+                            div()
+                                .relative()
+                                .h(px(20.0))
+                                .flex()
+                                .items_center()
+                                .child(
+                                    Checkbox::new(
+                                        format!("task-check-{}", id),
+                                        if task.completed {
+                                            CheckboxState::Checked
+                                        } else {
+                                            CheckboxState::Unchecked
+                                        },
+                                    )
+                                    .on_change(move |_, _, _, cx| {
+                                        e_toggle.update(cx, |this, cx| this.toggle_completed(id, cx));
+                                    }),
+                                ),
                         )
                         .child(
                             div()
@@ -1603,9 +1362,10 @@ impl DemoApp {
                                 .min_w_0()
                                 .flex()
                                 .flex_col()
-                                .gap(px(3.0))
+                                .gap(px(4.0))
                                 .child(
                                     div()
+                                        .h(px(20.0))
                                         .flex()
                                         .flex_row()
                                         .items_center()
@@ -1615,8 +1375,9 @@ impl DemoApp {
                                                 .flex_1()
                                                 .min_w_0()
                                                 .truncate()
-                                                .text_size(px(13.5))
-                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_size(px(13.0))
+                                                .line_height(px(18.0))
+                                                .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(if task.completed {
                                                     tokens.text.secondary
                                                 } else {
@@ -1638,6 +1399,7 @@ impl DemoApp {
                                         .line_clamp(2)
                                         .overflow_hidden()
                                         .text_size(px(12.0))
+                                        .line_height(px(17.0))
                                         .text_color(tokens.text.secondary)
                                         .child(task_preview(task.note.as_ref())),
                                 ),
@@ -1645,16 +1407,19 @@ impl DemoApp {
                         .child(
                             div()
                                 .relative()
-                                .pt(px(2.0))
+                                .h(px(20.0))
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .gap(px(7.0))
+                                .gap(px(6.0))
                                 .flex_shrink_0()
                                 .child(TagDot::new(task.tag))
                                 .child(
                                     div()
-                                        .text_size(px(11.5))
+                                        .w(px(32.0))
+                                        .text_right()
+                                        .text_size(px(11.0))
+                                        .line_height(px(14.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(tokens.text.secondary)
                                         .child(format!("{:.0}%", task.progress * 100.0)),
@@ -1664,13 +1429,11 @@ impl DemoApp {
             }
         }
 
+        let is_floating = self.sidebar_style == SidebarStyle::Floating;
         let task_list_pane = div()
             .flex_1()
             .min_w_0()
             .h_full()
-            .when(self.frame_mode == OuterFrameMode::NativeDwm, |el| {
-                el.bg(tokens.surface.l1_card)
-            })
             .flex()
             .flex_col()
             // Inline Quick-Add Strip
@@ -1682,17 +1445,31 @@ impl DemoApp {
                     .flex_row()
                     .items_center()
                     .gap(px(8.0))
+                    .child({
+                        let quick_enter_entity = cx.entity().clone();
+                        div()
+                            .flex_1()
+                            .on_key_down(move |event, window, cx| {
+                                if event.keystroke.key == "enter"
+                                    && !quick_enter_entity.read(cx).quick_add_input.read(cx).is_composing()
+                                {
+                                    window.prevent_default();
+                                    cx.stop_propagation();
+                                    quick_enter_entity.update(cx, |this, cx| {
+                                        this.quick_add_from_input(window, cx);
+                                    });
+                                }
+                            })
+                            .child(
+                                TextField::new("quick-add-field", &self.quick_add_input, chosen_height(25))
+                                    .capsule(true)
+                                    .clearable(true)
+                                    .clear_accessibility_label("清除文本")
+                                    .accessibility_label("快速添加任务"),
+                            )
+                    })
                     .child(
-                        div().flex_1().child(
-                            TextField::new("quick-add-field", &self.quick_add_input, chosen_height(30))
-                                .capsule(true)
-                                .clearable(true)
-                                .clear_accessibility_label("清除文本")
-                                .accessibility_label("快速添加任务"),
-                        ),
-                    )
-                    .child(
-                        Button::new("quick-add-btn", "添加", chosen_height(30))
+                        Button::new("quick-add-btn", "添加", chosen_height(25))
                             .primary()
                             .on_click(move |_, window, cx| {
                                 quick_add_entity.update(cx, |this, cx| {
@@ -1701,17 +1478,36 @@ impl DemoApp {
                             }),
                     ),
             )
-            .child(div().w_full().h(hairline).bg(tokens.border.hairline))
-            // Scrollable list
             .child(
                 div()
-                    .id("tasks-list-scroll")
+                    .w_full()
+                    .when(is_floating, |el| el.px(px(16.0)))
+                    .child(div().w_full().h(hairline).bg(tokens.border.hairline)),
+            )
+            // Scrollable list with macOS 27 top soft scroll-edge fade
+            .child(
+                div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.list_scroll)
-                    .p(px(12.0))
-                    .child(rows),
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("tasks-list-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.list_scroll)
+                            .p(px(12.0))
+                            .child(rows),
+                    )
+                    .when(
+                        is_floating && f32::from(self.list_scroll.offset().y) < -1.0,
+                        |el| el.child(scroll_edge_overlay(&tokens, px(12.0))),
+                    )
+                    .child(OverlayScrollbar::vertical(&self.list_scroll).id("tasks-list-scrollbar")),
             );
 
         // Right Column: macOS Inspector Panel
@@ -1749,6 +1545,8 @@ impl DemoApp {
                 let e_prog = cx.entity().clone();
                 let e_del = cx.entity().clone();
 
+                let dot_d = grid.snap_even(px(20.0));
+                let inner_d = grid.snap_even(px(7.0));
                 let mut tag_dots = div().flex().flex_row().items_center().gap(px(10.0));
                 for (idx, (tag, _)) in DEMO_TAGS.iter().enumerate() {
                     let tag = *tag;
@@ -1758,14 +1556,20 @@ impl DemoApp {
                     tag_dots = tag_dots.child(
                         div()
                             .id(format!("insp-dot-{}", idx))
-                            .w(px(20.0))
-                            .h(px(20.0))
-                            .rounded(px(999.0))
-                            .bg(color)
+                            .relative()
+                            .w(dot_d)
+                            .h(dot_d)
+                            .rounded(dot_d * 0.5)
                             .cursor_pointer()
                             .flex()
                             .items_center()
                             .justify_center()
+                            .child(continuous_layer(
+                                ContinuousCornerSpec::circle(dot_d),
+                                Some(color),
+                                Some((Hsla::from(rgba(0x00000020)), hairline)),
+                                None,
+                            ))
                             .on_click(move |_, _, cx| {
                                 e_tag.update(cx, |this, cx| {
                                     if let Some(t) = this.tasks.iter_mut().find(|t| t.id == id) {
@@ -1777,10 +1581,15 @@ impl DemoApp {
                             .when(active, |dot| {
                                 dot.child(
                                     div()
-                                        .w(px(7.0))
-                                        .h(px(7.0))
-                                        .rounded(px(999.0))
-                                        .bg(gpui::white()),
+                                        .relative()
+                                        .w(inner_d)
+                                        .h(inner_d)
+                                        .child(continuous_layer(
+                                            ContinuousCornerSpec::circle(inner_d),
+                                            Some(gpui::white()),
+                                            None,
+                                            None,
+                                        )),
                                 )
                             }),
                     );
@@ -1829,21 +1638,22 @@ impl DemoApp {
                                     .flex()
                                     .flex_col()
                                     .gap(px(14.0))
-                    // Title + Note: the original text remains available here.
+                    // Title + Note: clear Apple HIG Title3 (16px Bold) -> Body (13px / 19px leading) hierarchy.
                     .child(
                         div()
                             .w_full()
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(6.0))
+                            .gap(px(8.0))
                             .child(
                                 div()
                                     .w_full()
                                     .min_w_0()
                                     .whitespace_normal()
-                                    .text_size(px(15.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(16.0))
+                                    .line_height(px(22.0))
+                                    .font_weight(FontWeight::BOLD)
                                     .text_color(tokens.text.primary)
                                     .child(task.title.clone()),
                             )
@@ -1852,7 +1662,8 @@ impl DemoApp {
                                     .w_full()
                                     .min_w_0()
                                     .whitespace_normal()
-                                    .text_size(px(12.5))
+                                    .text_size(px(13.0))
+                                    .line_height(px(19.0))
                                     .text_color(tokens.text.secondary)
                                     .child(task.note.clone()),
                             ),
@@ -1877,7 +1688,7 @@ impl DemoApp {
                                             .child("已完成"),
                                     )
                                     .child(
-                                        Switch::new("insp-done-sw", task.completed)
+                                        Switch::new(format!("insp-done-sw-{}", id), task.completed)
                                             .compact(true)
                                             .on_change(move |_, _, _, cx| {
                                                 e_done.update(cx, |this, cx| {
@@ -1900,7 +1711,7 @@ impl DemoApp {
                                             .child("置顶任务"),
                                     )
                                     .child(
-                                        Switch::new("insp-pin-sw", task.pinned)
+                                        Switch::new(format!("insp-pin-sw-{}", id), task.pinned)
                                             .compact(true)
                                             .on_change(move |checked, _, _, cx| {
                                                 e_pin.update(cx, |this, cx| {
@@ -1948,14 +1759,16 @@ impl DemoApp {
                                     .justify_between()
                                     .child(
                                         div()
-                                            .text_size(px(12.5))
+                                            .text_size(px(13.0))
+                                            .line_height(px(18.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(tokens.text.primary)
                                             .child("标签颜色"),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.5))
+                                            .text_size(px(12.0))
+                                            .line_height(px(16.0))
                                             .text_color(tokens.text.secondary)
                                             .child(tag_label(task.tag)),
                                     ),
@@ -1965,15 +1778,9 @@ impl DemoApp {
                                     ),
                             )
                             .child(
-                                gpui_base::Scrollbar::vertical(&self.inspector_scroll)
+                                OverlayScrollbar::vertical(&self.inspector_scroll)
                                     .id("inspector-scrollbar")
-                                    .mode(gpui_base::ScrollbarMode::Always)
-                                    .styles(|style| style
-                                        .track(|track| track.width(px(10.0)).bg(gpui::transparent_black()))
-                                        .thumb(|thumb| thumb.width(px(5.0)).inset(px(2.0)).radius(px(3.0)).bg(tokens.text.tertiary.opacity(0.6)))
-                                        .thumb_hover(|thumb| thumb.width(px(6.0)).inset(px(2.0)).radius(px(3.0)).bg(tokens.text.secondary.opacity(0.8)))
-                                        .thumb_active(|thumb| thumb.width(px(6.0)).inset(px(2.0)).radius(px(3.0)).bg(tokens.text.secondary)),
-                                    ),
+                                    .mode(OverlayScrollbarMode::Always),
                             ),
                     )
                     // Keep routine inspection quiet. The red filled action belongs only
@@ -1987,7 +1794,7 @@ impl DemoApp {
                             .items_center()
                             .justify_end()
                             .child(
-                                Button::new("insp-delete", "删除任务…", chosen_height(30))
+                                Button::new("insp-delete", "删除任务…", chosen_height(25))
                                     .destructive_quiet()
                                     .on_click(move |_, window, cx| {
                                         e_del.update(cx, |this, cx| this.request_delete(id, window, cx));
@@ -2243,19 +2050,6 @@ impl DemoApp {
         let grid = PhysicalPixelGrid::from_window(window);
         let is_dark = tokens.mode.is_dark();
 
-        let curve_val = match tokens.corner_curve {
-            CornerCurve::Circular => "g1",
-            CornerCurve::AppleHardwareG4 => "hw-g4",
-            _ => "apple-ui",
-        };
-        let e_curve = cx.entity().clone();
-
-        let frame_val = match self.frame_mode {
-            OuterFrameMode::CustomG4 => "g4",
-            OuterFrameMode::NativeDwm => "dwm",
-        };
-        let e_frame = cx.entity().clone();
-
         let radius_val = match self.outer_radius.round() as i32 {
             14 => "14",
             18 => "18",
@@ -2271,20 +2065,6 @@ impl DemoApp {
         };
         let e_rim = cx.entity().clone();
 
-        let material_val = match self.material {
-            WindowMaterial::MicaOrVibrancy => "mica",
-            WindowMaterial::MicaAltOrSidebar => "mica-alt",
-            WindowMaterial::AcrylicOrTransient => "acrylic",
-            WindowMaterial::Opaque => "opaque",
-        };
-        let e_mat = cx.entity().clone();
-
-        let ctrl_val = match self.controls_style {
-            WindowControlsStyle::MacosTrafficLights => "macos",
-            WindowControlsStyle::PlatformDefault | WindowControlsStyle::Windows11 => "win11",
-        };
-        let e_ctrl = cx.entity().clone();
-
         let sb_val = match self.sidebar_style {
             SidebarStyle::EdgeToEdge => "edge",
             SidebarStyle::Floating => "floating",
@@ -2292,53 +2072,71 @@ impl DemoApp {
         let e_sb = cx.entity().clone();
         let e_frost = cx.entity().clone();
 
-        let mut accent_dots = div().flex().flex_row().items_center().gap(px(10.0));
+        let swatch_d = grid.snap_even(px(20.0));
+        let dot_d = grid.snap_even(px(7.0));
+        let mut accent_dots = div().flex().flex_row().items_center().gap(grid.snap(px(10.0)));
         for (idx, accent) in AccentColor::ALL.iter().enumerate() {
             let accent = *accent;
             let active = tokens.accent_color == accent;
             let color = accent_swatch_color(accent, is_dark);
+            let e_acc = cx.entity().clone();
             accent_dots = accent_dots.child(
                 div()
                     .id(format!("accent-swatch-{}", idx))
-                    .w(px(20.0))
-                    .h(px(20.0))
-                    .rounded(px(999.0))
-                    .bg(color)
+                    .relative()
+                    .w(swatch_d)
+                    .h(swatch_d)
+                    .flex_shrink_0()
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_center()
+                    .child(continuous_layer(
+                        ContinuousCornerSpec::circle(swatch_d),
+                        Some(color),
+                        Some((Hsla::from(rgba(0x00000020)), grid.hairline())),
+                        None,
+                    ))
                     .on_click(move |_, _, cx| {
                         cx.update_global::<ThemeState, _>(|theme, cx| {
                             theme.set_accent_color(accent, cx);
                         });
+                        e_acc.update(cx, |_, cx| cx.notify());
                     })
                     .when(active, |dot| {
                         dot.child(
                             div()
-                                .w(px(7.0))
-                                .h(px(7.0))
-                                .rounded(px(999.0))
-                                .bg(gpui::white()),
+                                .relative()
+                                .w(dot_d)
+                                .h(dot_d)
+                                .child(continuous_layer(
+                                    ContinuousCornerSpec::circle(dot_d),
+                                    Some(gpui::white()),
+                                    None,
+                                    None,
+                                )),
                         )
                     }),
             );
         }
 
+        let is_floating = self.sidebar_style == SidebarStyle::Floating;
         let outer_spec = tokens.corner(self.effective_outer_radius(window));
         div()
             .relative()
             .flex_1()
             .min_h_0()
             .w_full()
-            .child(g4_corners_fill_layer(
-                outer_spec,
-                tokens.surface.l1_content,
-                false,
-                false,
-                true,
-                false,
-            ))
+            .when(!is_floating, |el| {
+                el.child(g4_corners_fill_layer(
+                    outer_spec,
+                    tokens.surface.l1_content,
+                    false,
+                    false,
+                    true,
+                    false,
+                ))
+            })
             .child(
                 div()
                     .id("settings-scroll")
@@ -2346,251 +2144,87 @@ impl DemoApp {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.settings_scroll)
-                    .p(px(24.0))
-                    .flex()
-                    .flex_col()
-                    .items_center()
                     .child(
-                div()
-                    .w_full()
-                    .max_w(px(620.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(18.0))
-                    // Group 1: macOS Appearance + Accent Swatches
-                    .child(
-                        l1_card(&tokens, grid)
-                            .p(px(18.0))
+                        div()
+                            .w_full()
+                            .p(px(24.0))
                             .flex()
                             .flex_col()
-                            .gap(px(16.0))
+                            .items_center()
                             .child(
                                 div()
+                                    .w_full()
+                                    .max_w(px(620.0))
+                                    .flex_shrink_0()
                                     .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(2.0))
-                                            .child(
-                                                div()
-                                                    .text_size(px(13.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(tokens.text.primary)
-                                                    .child("外观"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(11.5))
-                                                    .text_color(tokens.text.secondary)
-                                                    .child("点击缩略图切换浅色、深色或跟随系统"),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .gap(px(12.0))
-                                            .child(self.render_appearance_thumb(
-                                                "thumb-light",
-                                                "浅色",
-                                                AppearanceChoice::Light,
-                                                &tokens,
-                                                grid,
-                                                cx,
-                                            ))
-                                            .child(self.render_appearance_thumb(
-                                                "thumb-dark",
-                                                "深色",
-                                                AppearanceChoice::Dark,
-                                                &tokens,
-                                                grid,
-                                                cx,
-                                            ))
-                                            .child(self.render_appearance_thumb(
-                                                "thumb-system",
-                                                "自动",
-                                                AppearanceChoice::System,
-                                                &tokens,
-                                                grid,
-                                                cx,
-                                            )),
-                                    ),
-                            )
-                            .child(Separator::horizontal())
+                                    .flex_col()
+                                    .gap(px(16.0))
+                            // Group 1: macOS Appearance + Accent Swatches (FormSection / FormRow)
                             .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(2.0))
-                                            .child(
+                                FormSection::new()
+                                    .title("外观与主题")
+                                    .row(
+                                        FormRow::new("外观")
+                                            .leading(FormAvatar::service(IconName::Sun))
+                                            .subtitle("点击缩略图切换浅色、深色或跟随系统")
+                                            .trailing(
                                                 div()
-                                                    .text_size(px(13.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(tokens.text.primary)
-                                                    .child("强调色"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(11.5))
-                                                    .text_color(tokens.text.secondary)
-                                                    .child(format!(
-                                                        "当前：{}",
-                                                        tokens.accent_color.label()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .gap(px(12.0))
+                                                    .child(self.render_appearance_thumb(
+                                                        "thumb-light",
+                                                        "浅色",
+                                                        AppearanceChoice::Light,
+                                                        &tokens,
+                                                        grid,
+                                                        cx,
+                                                    ))
+                                                    .child(self.render_appearance_thumb(
+                                                        "thumb-dark",
+                                                        "深色",
+                                                        AppearanceChoice::Dark,
+                                                        &tokens,
+                                                        grid,
+                                                        cx,
+                                                    ))
+                                                    .child(self.render_appearance_thumb(
+                                                        "thumb-system",
+                                                        "自动",
+                                                        AppearanceChoice::System,
+                                                        &tokens,
+                                                        grid,
+                                                        cx,
                                                     )),
                                             ),
                                     )
-                                    .child(accent_dots),
-                            ),
-                    )
-                    // Group 2: Outer Window Contour (macOS G⁴ vs Native DWM)
-                    .child(
-                        l1_card(&tokens, grid)
-                            .p(px(18.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(14.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(2.0))
-                                            .child(
-                                                div()
-                                                    .text_size(px(13.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(tokens.text.primary)
-                                                    .child("窗口外轮廓模式"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(11.5))
-                                                    .text_color(tokens.text.secondary)
-                                                    .child("自绘连续 G⁴ 圆角与阴影，或使用系统窗口外观（取决于平台）"),
-                                            ),
-                                    )
-                                    .child(
-                                        SegmentedControl::new(
-                                            "settings-frame-mode",
-                                            [
-                                                SegmentItem::new("g4", "macOS G⁴ 自绘"),
-                                                SegmentItem::new("dwm", "Win11 原生"),
-                                            ],
-                                            frame_val,
-                                            chosen_height(25),
-                                        )
-                                        .on_change(move |val, window, cx| {
-                                            let next = if val.as_ref() == "dwm" {
-                                                OuterFrameMode::NativeDwm
-                                            } else {
-                                                OuterFrameMode::CustomG4
-                                            };
-                                            e_frame.update(cx, |this, cx| {
-                                                this.frame_mode = next;
-                                                Self::sync_window_frame(
-                                                    next,
-                                                    this.material,
-                                                    window,
-                                                    cx,
-                                                );
-                                                cx.notify();
-                                            });
-                                        }),
+                                    .row(
+                                        FormRow::new("强调色")
+                                            .leading(FormAvatar::service(IconName::Sparkles))
+                                            .subtitle(format!("当前：{}", tokens.accent_color.label()))
+                                            .trailing(accent_dots),
                                     ),
                             )
-                            .child(Separator::horizontal())
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(2.0))
-                                            .child(
-                                                div()
-                                                    .text_size(px(13.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(tokens.text.primary)
-                                                    .child("全局圆角曲率曲线"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(11.5))
-                                                    .text_color(tokens.text.secondary)
-                                                    .child("切换全部按钮、输入框、卡片与窗口的 G⁴ 连续曲线"),
-                                            ),
-                                    )
-                                    .child(
-                                        SegmentedControl::new(
-                                            "settings-corner-curve",
-                                            [
-                                                SegmentItem::new("apple-ui", "Apple G⁴ (1.53R)"),
-                                                SegmentItem::new("hw-g4", "硬件 G⁴ (1.82R)"),
-                                                SegmentItem::new("g1", "G¹ 普通"),
-                                            ],
-                                            curve_val,
-                                            chosen_height(25),
-                                        )
-                                        .on_change(move |val, _, cx| {
-                                            let curve = match val.as_ref() {
-                                                "hw-g4" => CornerCurve::AppleHardwareG4,
-                                                "g1" => CornerCurve::Circular,
-                                                _ => CornerCurve::AppleUi,
-                                            };
-                                            cx.update_global::<ThemeState, _>(|theme, cx| {
-                                                theme.set_corner_curve(curve, cx);
-                                            });
-                                            e_curve.update(cx, |_, cx| cx.notify());
-                                        }),
-                                    ),
-                            )
-                            .when(self.frame_mode == OuterFrameMode::CustomG4, |card| {
-                                card.child(Separator::horizontal())
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .justify_between()
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(2.0))
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(13.5))
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(tokens.text.primary)
-                                                            .child("最外圈圆角半径"),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(11.5))
-                                                            .text_color(tokens.text.secondary)
-                                                            .child("实时调整整个窗口的 G⁴ 连续圆角曲率"),
-                                                    ),
-                                            )
-                                            .child(
+                            // Group 2: Pure Hardware G⁴ Window Contour & Liquid Glass (FormSection / FormRow)
+                            .child({
+                                let e_clarity = cx.entity().clone();
+                                let clarity_val = if self.glass_frost <= 0.25 {
+                                    "clear"
+                                } else if self.glass_frost >= 0.70 {
+                                    "tinted"
+                                } else {
+                                    "balanced"
+                                };
+                                let e_ic = cx.entity().clone();
+                                let increased = tokens.increased_contrast;
+
+                                FormSection::new()
+                                    .title("纯硬件 G⁴ 轮廓与液态玻璃")
+                                    .row(
+                                        FormRow::new("最外圈圆角半径")
+                                            .leading(FormAvatar::service(IconName::SidebarLeft))
+                                            .subtitle("实时调整窗口纯硬件 G⁴（1.8243R）连续圆角，侧边栏自动法向等距内偏")
+                                            .trailing(
                                                 SegmentedControl::new(
                                                     "settings-outer-radius",
                                                     [
@@ -2616,33 +2250,10 @@ impl DemoApp {
                                                 }),
                                             ),
                                     )
-                                    .child(Separator::horizontal())
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .justify_between()
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(2.0))
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(13.5))
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(tokens.text.primary)
-                                                            .child("最外圈轮廓描边"),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(11.5))
-                                                            .text_color(tokens.text.secondary)
-                                                            .child("自定义最外圈 1px 发丝线与内高光质感"),
-                                                    ),
-                                            )
-                                            .child(
+                                    .row(
+                                        FormRow::new("最外圈轮廓描边")
+                                            .subtitle("自定义最外圈 1px 物理发丝线与细微内高光")
+                                            .trailing(
                                                 SegmentedControl::new(
                                                     "settings-outer-rim",
                                                     [
@@ -2666,185 +2277,110 @@ impl DemoApp {
                                                 }),
                                             ),
                                     )
-                            })
-                            .when(self.frame_mode == OuterFrameMode::NativeDwm, |card| {
-                                card.child(Separator::horizontal()).child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .justify_between()
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .flex_col()
-                                                .gap(px(2.0))
-                                                .child(
-                                                    div()
-                                                        .text_size(px(13.5))
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .text_color(tokens.text.primary)
-                                                        .child("窗口背景材质"),
+                                    .row(
+                                        FormRow::new("侧边栏样式")
+                                            .subtitle("悬浮玻璃展示 macOS 27 同心液态玻璃层次，亦可切换为通栏磨砂")
+                                            .trailing(
+                                                SegmentedControl::new(
+                                                    "settings-sidebar-style",
+                                                    [
+                                                        SegmentItem::new("floating", "悬浮玻璃"),
+                                                        SegmentItem::new("edge", "通栏磨砂"),
+                                                    ],
+                                                    sb_val,
+                                                    chosen_height(25),
                                                 )
-                                                .child(
-                                                    div()
-                                                        .text_size(px(11.5))
-                                                        .text_color(tokens.text.secondary)
-                                                        .child("控制左侧通栏边栏的系统半透明混合效果"),
-                                                ),
-                                        )
-                                        .child(
-                                            SegmentedControl::new(
-                                                "settings-material",
-                                                [
-                                                    SegmentItem::new("mica", "Mica"),
-                                                    SegmentItem::new("mica-alt", "Mica Alt"),
-                                                    SegmentItem::new("acrylic", "Acrylic"),
-                                                    SegmentItem::new("opaque", "不透明"),
-                                                ],
-                                                material_val,
-                                                chosen_height(25),
+                                                .on_change(move |val, _, cx| {
+                                                    let style = if val.as_ref() == "floating" {
+                                                        SidebarStyle::Floating
+                                                    } else {
+                                                        SidebarStyle::EdgeToEdge
+                                                    };
+                                                    e_sb.update(cx, |this, cx| {
+                                                        this.sidebar_style = style;
+                                                        cx.notify();
+                                                    });
+                                                }),
+                                            ),
+                                    )
+                                    .row(
+                                        FormRow::new("液态玻璃通透预设")
+                                            .subtitle("一键切换 Clear（清透）/ Balanced（均衡）/ Tinted（高磨砂）光学层次")
+                                            .trailing(
+                                                SegmentedControl::new(
+                                                    "settings-glass-clarity",
+                                                    [
+                                                        SegmentItem::new("clear", "清透"),
+                                                        SegmentItem::new("balanced", "均衡"),
+                                                        SegmentItem::new("tinted", "磨砂"),
+                                                    ],
+                                                    clarity_val,
+                                                    chosen_height(25),
+                                                )
+                                                .on_change(move |val, _, cx| {
+                                                    let clarity = match val.as_ref() {
+                                                        "clear" => GlassClarity::Clear,
+                                                        "tinted" => GlassClarity::Tinted,
+                                                        _ => GlassClarity::Balanced,
+                                                    };
+                                                    cx.update_global::<ThemeState, _>(|theme, cx| {
+                                                        theme.set_glass_clarity(clarity, cx);
+                                                    });
+                                                    e_clarity.update(cx, |this, cx| {
+                                                        this.glass_frost = clarity.frost();
+                                                        cx.notify();
+                                                    });
+                                                }),
                                             )
-                                            .on_change(move |val, window, cx| {
-                                                let next = match val.as_ref() {
-                                                    "mica-alt" => WindowMaterial::MicaAltOrSidebar,
-                                                    "acrylic" => WindowMaterial::AcrylicOrTransient,
-                                                    "opaque" => WindowMaterial::Opaque,
-                                                    _ => WindowMaterial::MicaOrVibrancy,
-                                                };
-                                                e_mat.update(cx, |this, cx| {
-                                                    this.material = next;
-                                                    Self::sync_window_frame(
-                                                        this.frame_mode,
-                                                        next,
-                                                        window,
-                                                        cx,
+                                            .body(
+                                                Slider::new("settings-glass-frost", self.glass_frost)
+                                                    .label("液态玻璃磨砂度（Glass Frost）")
+                                                    .readout(format!(
+                                                        "{:.0}%",
+                                                        self.glass_frost * 100.0
+                                                    ))
+                                                    .on_change(move |val, _, cx| {
+                                                        cx.update_global::<ThemeState, _>(
+                                                            |theme, cx| {
+                                                                theme.set_glass_frost(val, cx);
+                                                            },
+                                                        );
+                                                        e_frost.update(cx, |this, cx| {
+                                                            this.glass_frost = val;
+                                                            cx.notify();
+                                                        });
+                                                    }),
+                                            ),
+                                    )
+                                    .row(
+                                        FormRow::new("增强对比度（Apple 27 辅助功能）")
+                                            .leading(FormAvatar::service(IconName::Eye))
+                                            .subtitle("强化描边与次级文字对比，并显示开关 I / ○ 辅助标记")
+                                            .trailing(
+                                                Switch::new(
+                                                    "settings-increased-contrast",
+                                                    increased,
+                                                )
+                                                .on_change(move |checked, _, _, cx| {
+                                                    cx.update_global::<ThemeState, _>(
+                                                        |theme, cx| {
+                                                            theme.set_increased_contrast(
+                                                                checked, cx,
+                                                            );
+                                                        },
                                                     );
-                                                    cx.notify();
-                                                });
-                                            }),
-                                        ),
-                                )
-                            })
-                            .child(Separator::horizontal())
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(2.0))
-                                            .child(
-                                                div()
-                                                    .text_size(px(13.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(tokens.text.primary)
-                                                    .child("窗口控制按钮"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(11.5))
-                                                    .text_color(tokens.text.secondary)
-                                                    .child("Windows 原生窗口控制区支持 Snap Layouts（取决于系统）"),
+                                                    e_ic.update(cx, |_, cx| cx.notify());
+                                                }),
                                             ),
                                     )
-                                    .child(
-                                        SegmentedControl::new(
-                                            "settings-controls",
-                                            [
-                                                SegmentItem::new("macos", "macOS 红绿灯"),
-                                                SegmentItem::new("win11", "Windows 11"),
-                                            ],
-                                            ctrl_val,
-                                            chosen_height(25),
-                                        )
-                                        .on_change(move |val, _, cx| {
-                                            let style = if val.as_ref() == "macos" {
-                                                WindowControlsStyle::MacosTrafficLights
-                                            } else {
-                                                WindowControlsStyle::Windows11
-                                            };
-                                            e_ctrl.update(cx, |this, cx| {
-                                                this.controls_style = style;
-                                                cx.notify();
-                                            });
-                                        }),
-                                    ),
-                            )
-                            .child(Separator::horizontal())
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(2.0))
-                                            .child(
-                                                div()
-                                                    .text_size(px(13.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(tokens.text.primary)
-                                                    .child("侧边栏样式"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(11.5))
-                                                    .text_color(tokens.text.secondary)
-                                                    .child("推荐通栏磨砂以获得统一的层次与视觉效果"),
-                                            ),
-                                    )
-                                    .child(
-                                        SegmentedControl::new(
-                                            "settings-sidebar-style",
-                                            [
-                                                SegmentItem::new("edge", "通栏磨砂"),
-                                                SegmentItem::new("floating", "悬浮玻璃"),
-                                            ],
-                                            sb_val,
-                                            chosen_height(25),
-                                        )
-                                        .on_change(move |val, _, cx| {
-                                            let style = if val.as_ref() == "floating" {
-                                                SidebarStyle::Floating
-                                            } else {
-                                                SidebarStyle::EdgeToEdge
-                                            };
-                                            e_sb.update(cx, |this, cx| {
-                                                this.sidebar_style = style;
-                                                cx.notify();
-                                            });
-                                        }),
-                                    ),
-                            )
-                            .child(Separator::horizontal())
-                            .child(
-                                Slider::new("settings-glass-frost", self.glass_frost)
-                                    .label("液态玻璃磨砂度（Glass Frost）")
-                                    .readout(format!("{:.0}%", self.glass_frost * 100.0))
-                                    .on_change(move |val, _, cx| {
-                                        cx.update_global::<ThemeState, _>(|theme, cx| {
-                                            theme.set_glass_frost(val, cx);
-                                        });
-                                        e_frost.update(cx, |this, cx| {
-                                            this.glass_frost = val;
-                                            cx.notify();
-                                        });
-                                    }),
+                            }),
                             ),
                     ),
-            ),
             )
+            .child(OverlayScrollbar::vertical(&self.settings_scroll).id("settings-scrollbar"))
     }
 
-    fn render_delete_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_delete_modal(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = cx.theme_tokens().clone();
         let target = self.pending_delete_id.and_then(|id| self.tasks.iter().find(|task| task.id == id));
         let title: SharedString = target.map(|task| task.title.clone()).unwrap_or_else(|| "所选任务".into());
@@ -2863,6 +2399,9 @@ impl DemoApp {
         Modal::new("demo-delete-modal", self.delete_modal_handle.clone(), "删除此任务？")
             .width(px(390.0))
             .opaque_surface(true)
+            .icon_symbol(IconName::Warning)
+            .icon_style(AppIconStyle::Tinted)
+            .backdrop_radius(self.effective_outer_radius(window))
             .initial_focus(self.delete_cancel_focus.clone())
             .description("此操作会永久移除任务，无法撤销。")
             .body(
@@ -2917,7 +2456,7 @@ impl DemoApp {
                         }
                     })
                     .child(
-                        Button::new("delete-cancel", "取消", chosen_height(30))
+                        Button::new("delete-cancel", "取消", chosen_height(25))
                             .secondary()
                             .track_focus(&self.delete_cancel_focus)
                             .on_click(move |_, window, cx| {
@@ -2925,7 +2464,7 @@ impl DemoApp {
                             }),
                     )
                     .child(
-                        Button::new("delete-confirm", "删除任务", chosen_height(30))
+                        Button::new("delete-confirm", "删除任务", chosen_height(25))
                             .destructive()
                             .track_focus(&self.delete_confirm_focus)
                             .disabled(target.is_none())
@@ -2936,7 +2475,7 @@ impl DemoApp {
             )
     }
 
-    fn render_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_modal(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let cancel_handle = self.modal_handle.clone();
         let confirm_handle = self.modal_handle.clone();
         let confirm_entity = cx.entity().clone();
@@ -2962,8 +2501,9 @@ impl DemoApp {
         }
 
         Modal::new("demo-create-modal", self.modal_handle.clone(), "新建任务")
+            .backdrop_radius(self.effective_outer_radius(window))
             .initial_focus(self.modal_title_input.read(cx).focus_handle(cx))
-            .icon("✦")
+            .icon_symbol(IconName::Sparkles)
             .description("输入任务标题与备注，按 Enter 键快速创建，按 Esc 键关闭。")
             .on_confirm(move |window, cx| {
                 let view = enter_entity.read(cx);
@@ -2979,13 +2519,13 @@ impl DemoApp {
                     .flex_col()
                     .gap(px(10.0))
                     .child(
-                        TextField::new("modal-title-field", &self.modal_title_input, chosen_height(30))
+                        TextField::new("modal-title-field", &self.modal_title_input, chosen_height(25))
                             .clearable(true)
                             .clear_accessibility_label("清除文本")
                             .accessibility_label("任务标题"),
                     )
                     .child(
-                        TextField::new("modal-note-field", &self.modal_note_input, chosen_height(30))
+                        TextField::new("modal-note-field", &self.modal_note_input, chosen_height(25))
                             .clearable(true)
                             .clear_accessibility_label("清除文本")
                             .accessibility_label("任务备注"),
@@ -2998,14 +2538,14 @@ impl DemoApp {
                     .flex_row()
                     .gap(px(8.0))
                     .child(
-                        Button::new("modal-cancel-btn", "取消", chosen_height(30))
+                        Button::new("modal-cancel-btn", "取消", chosen_height(25))
                             .secondary()
                             .on_click(move |_, window, cx| {
                                 cancel_handle.close(window, cx);
                             }),
                     )
                     .child(
-                        Button::new("modal-create-btn", "创建任务", chosen_height(30))
+                        Button::new("modal-create-btn", "创建任务", chosen_height(25))
                             .primary()
                             .on_click(move |_, window, cx| {
                                 confirm_entity
@@ -3019,6 +2559,9 @@ impl DemoApp {
 
 impl Render for DemoApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.delete_modal_handle.is_open() && self.pending_delete_id.is_some() {
+            self.pending_delete_id = None;
+        }
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
@@ -3035,119 +2578,144 @@ impl Render for DemoApp {
             }
         };
 
-        let inner_app = div()
-            .relative()
-            .size_full()
+        let is_floating = self.sidebar_style == SidebarStyle::Floating;
+        let sb_pad = grid.snap(px(8.0));
+        let sb_w = grid.snap(px(236.0));
+        let workspace_col = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .flex()
-            .flex_row()
-            // Full-height macOS sidebar
-            .child(self.render_sidebar(window, cx))
-            // Right unified workspace (52px toolbar + content)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .child(self.render_workspace_toolbar(window, cx))
-                    .child(body),
-            )
-            // Transient top-right macOS Notification Center ToastBanner
-            .when_some(self.toast.as_ref(), |root, notice| {
-                root.child(
-                    div()
-                        .absolute()
-                        .top(px(62.0))
-                        .right(px(14.0))
-                        .w(px(330.0))
-                        .child(
-                            ToastBanner::new(
-                                "demo-toast",
-                                notice.title.clone(),
-                                notice.body.clone(),
-                            )
-                            .on_dismiss(move |_, cx| {
-                                e_toast.update(cx, |this, cx| {
-                                    this.toast = None;
-                                    cx.notify();
-                                });
-                            }),
-                        ),
-                )
-            })
-            .child(self.render_modal(cx))
-            .child(self.render_delete_modal(cx));
+            .flex_col()
+            .child(self.render_workspace_toolbar(window, cx))
+            .child(body);
 
-        if self.frame_mode == OuterFrameMode::CustomG4 {
-            let outer_radius = self.effective_outer_radius(window);
-            let corner_spec = tokens.corner(outer_radius);
-
-            let (outer_stroke, inner_specular) = match (self.outer_rim, is_dark, is_active) {
-                (OuterRimStyle::Borderless, _, _) => (None, None),
-                (OuterRimStyle::Specular, false, true) => (
-                    Some((Hsla::from(rgba(0x00000024)), hairline)),
-                    Some((Hsla::from(rgba(0xFFFFFFD8)), hairline, hairline)),
-                ),
-                (OuterRimStyle::Specular, false, false) => (
-                    Some((Hsla::from(rgba(0x00000018)), hairline)),
-                    Some((Hsla::from(rgba(0xFFFFFFA0)), hairline, hairline)),
-                ),
-                (OuterRimStyle::Specular, true, true) => (
-                    Some((Hsla::from(rgba(0xFFFFFF26)), hairline)),
-                    Some((Hsla::from(rgba(0xFFFFFF1C)), hairline, hairline)),
-                ),
-                (OuterRimStyle::Specular, true, false) => (
-                    Some((Hsla::from(rgba(0xFFFFFF18)), hairline)),
-                    Some((Hsla::from(rgba(0xFFFFFF10)), hairline, hairline)),
-                ),
-                (OuterRimStyle::Crisp, false, _) => (
-                    Some((Hsla::from(rgba(0x00000038)), px(1.0))),
-                    Some((Hsla::from(rgba(0xFFFFFFE6)), px(1.0), hairline)),
-                ),
-                (OuterRimStyle::Crisp, true, _) => (
-                    Some((Hsla::from(rgba(0xFFFFFF38)), px(1.0))),
-                    Some((Hsla::from(rgba(0xFFFFFF24)), px(1.0), hairline)),
-                ),
-            };
-
-            return div()
+        let inner_app = if is_floating {
+            // True macOS 27 Tahoe floating glass hierarchy:
+            // 1. Unified right workspace starts cleanly past the floating sidebar + breathing gap
+            // 2. Floating Liquid Glass sidebar renders ABOVE the seamless canvas so its right-side
+            //    drop shadow fades organically with zero vertical clipping or hard seam.
+            div()
                 .relative()
                 .size_full()
-                .track_focus(&self.focus)
-                .bg(gpui::transparent_black())
-                .text_color(tokens.text.primary)
-                .font(fonts.ui_font())
-                .text_size(tokens.typography.body)
-                // Exact Apple G⁴ continuous-corner window body fill (zero square corners, zero outer shadow)
-                .child(continuous_layer(
-                    corner_spec,
-                    Some(tokens.surface.l1_card),
-                    None,
-                    None,
-                ))
-                .child(inner_app)
-                // Topmost GPU Apple G⁴ continuous-corner outer contour & inner specular rim
-                .when(!is_maximized, |shell| {
-                    shell.child(continuous_layer(
-                        corner_spec,
-                        None,
-                        outer_stroke,
-                        inner_specular,
-                    ))
-                })
-                .into_any_element();
+                .child(
+                    div()
+                        .size_full()
+                        .pl(sb_w + sb_pad * 2.0)
+                        .flex()
+                        .flex_col()
+                        .child(workspace_col),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(sb_pad)
+                        .left(sb_pad)
+                        .bottom(sb_pad)
+                        .w(sb_w)
+                        .child(self.render_sidebar(window, cx)),
+                )
+        } else {
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_row()
+                // Full-height macOS edge-to-edge sidebar
+                .child(self.render_sidebar(window, cx))
+                // Right unified workspace (52px toolbar + content)
+                .child(workspace_col)
         }
+        // Transient top-right macOS Notification Center ToastBanner
+        .when_some(self.toast.as_ref(), |root, notice| {
+            root.child(
+                div()
+                    .absolute()
+                    .top(px(62.0))
+                    .right(px(14.0))
+                    .w(px(330.0))
+                    .child(
+                        ToastBanner::new(
+                            "demo-toast",
+                            notice.title.clone(),
+                            notice.body.clone(),
+                        )
+                        .icon_style(if tokens.mode.is_dark() {
+                            AppIconStyle::Tinted
+                        } else {
+                            AppIconStyle::Light
+                        })
+                        .on_dismiss(move |_, cx| {
+                            e_toast.update(cx, |this, cx| {
+                                this.toast = None;
+                                cx.notify();
+                            });
+                        }),
+                    ),
+            )
+        })
+        .child(self.render_modal(window, cx))
+        .child(self.render_delete_modal(window, cx));
+
+        let outer_radius = self.effective_outer_radius(window);
+        let corner_spec = tokens.corner(outer_radius);
+        // Unified seamless window canvas: clean flat Apple macOS 27 solid surface with zero
+        // diagonal or vertical color gradients across tasks, inspector, toolbar, and settings.
+        let window_canvas_bg: Background = if !is_floating {
+            tokens.surface.l1_card.into()
+        } else {
+            tokens.surface.l1_content.into()
+        };
+
+        let (outer_stroke, inner_specular) = match (self.outer_rim, is_dark, is_active) {
+            (OuterRimStyle::Borderless, _, _) => (None, None),
+            (OuterRimStyle::Specular, false, true) => {
+                (Some((Hsla::from(rgba(0x00000020)), hairline)), None)
+            }
+            (OuterRimStyle::Specular, false, false) => {
+                (Some((Hsla::from(rgba(0x00000016)), hairline)), None)
+            }
+            (OuterRimStyle::Specular, true, true) => {
+                (Some((Hsla::from(rgba(0xFFFFFF1C)), hairline)), None)
+            }
+            (OuterRimStyle::Specular, true, false) => {
+                (Some((Hsla::from(rgba(0xFFFFFF12)), hairline)), None)
+            }
+            (OuterRimStyle::Crisp, false, _) => {
+                (Some((Hsla::from(rgba(0x00000034)), px(1.0))), None)
+            }
+            (OuterRimStyle::Crisp, true, _) => {
+                (Some((Hsla::from(rgba(0xFFFFFF2A)), px(1.0))), None)
+            }
+        };
 
         div()
             .relative()
             .size_full()
             .track_focus(&self.focus)
-            .bg(l0_background(&tokens))
+            .bg(gpui::transparent_black())
             .text_color(tokens.text.primary)
             .font(fonts.ui_font())
             .text_size(tokens.typography.body)
+            // Exact Apple pure Hardware G⁴ window body fill (zero square corners, zero outer shadow)
+            .child(g4_corners_fill_layer(
+                corner_spec,
+                window_canvas_bg,
+                true,
+                true,
+                true,
+                true,
+            ))
             .child(inner_app)
+            // Topmost GPU pure Hardware G⁴ single-pixel outer contour
+            .when(!is_maximized && !window.is_fullscreen(), |shell| {
+                shell.child(continuous_layer(
+                    corner_spec,
+                    None,
+                    outer_stroke,
+                    inner_specular,
+                ))
+            })
             .into_any_element()
     }
 }

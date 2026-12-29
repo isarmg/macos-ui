@@ -8,13 +8,53 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point,
-    prelude::FluentBuilder, px,
+    App, AppContext, Context, ElementId, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, PathBuilder, Render, RenderOnce, SharedString, StatefulInteractiveElement,
+    Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
-use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid, RadiusScale};
+use ui_theme::{
+    ActiveThemeExt, CapsuleMetrics, ContinuousCornerSpec, ControlHeight, PhysicalPixelGrid,
+    RadiusScale,
+};
 
-use crate::surface::{continuous_layer, interactive_continuous_layer, liquid_glass_layer};
+use crate::surface::{
+    continuous_layer, interactive_continuous_layer, interactive_glass_layer, liquid_glass_layer,
+};
+
+#[derive(Clone, Debug)]
+struct TabDragPayload {
+    bar_id: SharedString,
+    from_index: usize,
+    title: SharedString,
+}
+
+struct TabDragGhostView {
+    title: SharedString,
+}
+
+impl Render for TabDragGhostView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tokens = cx.theme_tokens();
+        div()
+            .px(px(10.0))
+            .py(px(4.0))
+            .rounded(px(8.0))
+            .bg(tokens.surface.l2_elevated)
+            .border_1()
+            .border_color(tokens.control.accent)
+            .text_size(tokens.typography.caption)
+            .text_color(tokens.text.primary)
+            .child(self.title.clone())
+    }
+}
+
+/// Reorders a slice in-place by moving item `from` to index `to` (clamped).
+pub fn reorder_slice<T>(items: &mut Vec<T>, from: usize, to: usize) {
+    if from < items.len() && to < items.len() && from != to {
+        let item = items.remove(from);
+        items.insert(to, item);
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct TabBarItem {
@@ -41,6 +81,7 @@ impl TabBarItem {
 type SelectHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 type CloseHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 type AddHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+type ReorderHandler = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 pub struct TabBar {
@@ -51,6 +92,7 @@ pub struct TabBar {
     on_select: Option<SelectHandler>,
     on_close: Option<CloseHandler>,
     on_add: Option<AddHandler>,
+    on_reorder: Option<ReorderHandler>,
 }
 
 impl TabBar {
@@ -68,7 +110,17 @@ impl TabBar {
             on_select: None,
             on_close: None,
             on_add: None,
+            on_reorder: None,
         }
+    }
+
+    /// Enables drag-and-drop tab reordering (`(from_index, to_index)`).
+    pub fn on_reorder(
+        mut self,
+        handler: impl Fn(usize, usize, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_reorder = Some(Rc::new(handler));
+        self
     }
 
     pub fn on_select(
@@ -108,19 +160,58 @@ impl RenderOnce for TabBar {
 
         let total = self.tabs.len();
         let active_idx = self.tabs.iter().position(|t| t.id == self.active_id);
-        let div_h = grid.snap(metrics.height*0.45);
+        let tab_ids: Vec<SharedString> = self.tabs.iter().map(|t| t.id.clone()).collect();
+        let div_h = grid.snap(metrics.height * 0.45);
         let tab_shadow = tokens.glass.thumb_shadow.clone();
+        let bar_key: SharedString = format!("{}", self.id).into();
+        let accent_drop = tokens.control.accent;
+        let on_key_select = self.on_select.clone();
+        let focus_handle = window
+            .use_keyed_state(
+                ElementId::Name(format!("{}-tab-focus", self.id).into()),
+                cx,
+                |_, cx| cx.focus_handle().tab_stop(true),
+            )
+            .read(cx)
+            .clone();
+        let focus_tokens = tokens.clone();
 
         let mut strip = div()
+            .id(ElementId::Name(format!("{}-strip", self.id).into()))
+            .track_focus(&focus_handle)
+            .focus_visible(move |s| crate::focus::apply_focus_ring(s, &focus_tokens))
             .relative()
             .flex_1()
             .min_w_0()
             .h(bar_h)
             .p(inset)
             .rounded(track_r)
+            .overflow_hidden()
             .flex()
             .flex_row()
             .items_center()
+            .on_key_down(move |ev: &KeyDownEvent, window, cx| {
+                if total == 0 {
+                    return;
+                }
+                let next_idx = match ev.keystroke.key.as_str() {
+                    "right" => Some(match active_idx {
+                        Some(i) => (i + 1) % total,
+                        None => 0,
+                    }),
+                    "left" => Some(match active_idx {
+                        Some(i) => (i + total - 1) % total,
+                        None => total - 1,
+                    }),
+                    _ => None,
+                };
+                if let (Some(n), Some(h)) = (next_idx, &on_key_select)
+                    && let Some(id) = tab_ids.get(n)
+                {
+                    cx.stop_propagation();
+                    h(id, window, cx);
+                }
+            })
             .child(continuous_layer(
                 track_spec,
                 Some(tokens.control.track_well),
@@ -139,13 +230,21 @@ impl RenderOnce for TabBar {
             let x_col = tokens.text.tertiary;
             let x_hov_bg = tokens.control.fill_ghost_active;
 
+            let has_close = tab.closable && on_close.is_some();
+            let pad_right = if has_close {
+                grid.snap((metrics.height - metrics.icon_size) * 0.5)
+            } else {
+                metrics.padding
+            };
+            let drag_title = tab.title.clone();
             let mut tab_el = div()
                 .id(row_id)
                 .relative()
                 .flex_1()
                 .min_w(metrics.minimum_width(true,grid))
                 .h_full()
-                .px(metrics.padding)
+                .pl(metrics.padding)
+                .pr(pad_right)
                 .rounded(tab_r)
                 .cursor_pointer()
                 .flex()
@@ -184,21 +283,30 @@ impl RenderOnce for TabBar {
                         None,
                     )
                 })
-                .child(div().relative().truncate().flex_1().child(tab.title))
+                .child(div().relative().flex_1().min_w_0().truncate().child(tab.title))
                 .when(tab.closable && on_close.is_some(), |el| {
                     let close_cb = on_close.clone();
+                    let close_d = grid.snap_even(metrics.icon_size);
                     el.child(
                         div()
                             .id(close_id)
                             .relative()
-                            .w(metrics.icon_size)
-                            .h(metrics.icon_size)
+                            .w(close_d)
+                            .h(close_d)
                             .flex_shrink_0()
-                            .rounded(px(999.0))
+                            .rounded(close_d * 0.5)
                             .flex()
                             .items_center()
                             .justify_center()
-                            .hover(move |s| s.bg(x_hov_bg))
+                            .hover(|s| s)
+                            .child(interactive_continuous_layer(
+                                ContinuousCornerSpec::circle(close_d),
+                                gpui::transparent_black(),
+                                x_hov_bg,
+                                false,
+                                None,
+                                None,
+                            ))
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();
                                 if let Some(ref h) = close_cb {
@@ -231,6 +339,33 @@ impl RenderOnce for TabBar {
 
             if let Some(h) = on_select {
                 tab_el = tab_el.on_click(move |_, window, cx| h(&tab_val, window, cx));
+            }
+            if let Some(ref reorder_cb) = self.on_reorder {
+                let payload = TabDragPayload {
+                    bar_id: bar_key.clone(),
+                    from_index: idx,
+                    title: drag_title,
+                };
+                let bar_match = bar_key.clone();
+                let bar_over = bar_key.clone();
+                let cb_drop = reorder_cb.clone();
+                tab_el = tab_el
+                    .on_drag(payload, |p, _, _, cx| {
+                        let t = p.title.clone();
+                        cx.new(move |_| TabDragGhostView { title: t })
+                    })
+                    .drag_over::<TabDragPayload>(move |style, p, _, _| {
+                        if p.bar_id == bar_over && p.from_index != idx {
+                            style.border_l_2().border_color(accent_drop)
+                        } else {
+                            style
+                        }
+                    })
+                    .on_drop::<TabDragPayload>(move |p, window, cx| {
+                        if p.bar_id == bar_match && p.from_index != idx {
+                            cb_drop(p.from_index, idx, window, cx);
+                        }
+                    });
             }
 
             strip = strip.child(tab_el);
@@ -272,18 +407,23 @@ impl RenderOnce for TabBar {
                     .flex_shrink_0()
                     .rounded(RadiusScale::capsule(bar_h))
                     .cursor_pointer()
+                    .hover(|s| s)
                     .shadow(tokens.glass.platter_shadow.clone())
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(liquid_glass_layer(
+                    .child(interactive_glass_layer(
                         add_spec,
                         tokens.glass.platter_bg,
-                        tokens.glass.platter_top_sheen,
+                        tokens.glass.platter_bg,
+                        tokens.glass.platter_hover_bg,
+                        tokens.glass.platter_hover_bg,
+                        tokens.glass.platter_bottom_shade,
                         tokens.glass.platter_outer_rim,
                         tokens.glass.platter_specular_rim,
                         tokens.glass.platter_specular_fade,
                         hairline,
+                        false,
                     ))
                     .on_click(move |_, window, cx| on_add(window, cx))
                     .child(

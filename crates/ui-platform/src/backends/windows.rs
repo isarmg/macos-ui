@@ -25,7 +25,8 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    IsZoomed, SPI_GETCLIENTAREAANIMATION, SW_MAXIMIZE, SW_RESTORE,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ShowWindowAsync, SystemParametersInfoW,
 };
 use windows::core::{BOOL, w};
 
@@ -45,7 +46,7 @@ impl PlatformAdapter for Windows11Backend {
     }
 
     fn display_name(&self) -> &'static str {
-        "Windows 11 (DWM Mica + Snap Layouts)"
+        "Windows 11"
     }
 
     fn titlebar_options(&self, title: Option<&str>) -> TitlebarOptions {
@@ -85,11 +86,17 @@ impl PlatformAdapter for Windows11Backend {
         let mut gpui_appearance = match effective_material {
             WindowMaterial::MicaOrVibrancy => WindowBackgroundAppearance::MicaBackdrop,
             WindowMaterial::MicaAltOrSidebar => WindowBackgroundAppearance::MicaAltBackdrop,
-            WindowMaterial::AcrylicOrTransient => WindowBackgroundAppearance::Blurred,
+            // On Win11 22H2+, pair `MicaBackdrop` (transparent D3D11 clear without legacy Win10 SWCA)
+            // with `DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW` below to avoid dual Acrylic.
+            WindowMaterial::AcrylicOrTransient => WindowBackgroundAppearance::MicaBackdrop,
             WindowMaterial::Opaque => WindowBackgroundAppearance::Opaque,
         };
 
-        // First inform GPUI's compositor about the effective backdrop appearance.
+        // Reset any stale legacy SetWindowCompositionAttribute accent state (e.g. when switching
+        // out of `Transparent` custom frame into Mica/MicaAlt/Acrylic) before applying DWM backdrop.
+        if effective_material != WindowMaterial::Opaque {
+            window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+        }
         window.set_background_appearance(gpui_appearance);
 
         let applied = extract_hwnd(window).is_some_and(|hwnd| {
@@ -114,47 +121,70 @@ impl PlatformAdapter for Windows11Backend {
         is_dark: bool,
         _is_active: bool,
     ) -> bool {
-        window.set_background_appearance(WindowBackgroundAppearance::Transparent);
-        extract_hwnd(window).is_some_and(|hwnd| {
-            let dark_flag = BOOL::from(is_dark);
-            let backdrop_none: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_NONE;
-            let no_round: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND;
-            let border_none: u32 = DWMWA_COLOR_NONE;
-            let ncrp_disabled: u32 = DWMNCRP_DISABLED.0 as u32;
+        let Some(hwnd) = extract_hwnd(window) else {
+            return false;
+        };
+        let dark_flag = BOOL::from(is_dark);
+        let backdrop_none: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_NONE;
+        let no_round: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND;
+        let border_none: u32 = DWMWA_COLOR_NONE;
+        let ncrp_disabled: u32 = DWMNCRP_DISABLED.0 as u32;
+        let ok = unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&dark_flag as *const BOOL).cast::<c_void>(),
+                size_of::<BOOL>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE,
+                (&backdrop_none as *const DWM_SYSTEMBACKDROP_TYPE).cast::<c_void>(),
+                size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+            );
+            let r_corner = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&no_round as *const DWM_WINDOW_CORNER_PREFERENCE).cast::<c_void>(),
+                size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+            );
+            let r_border = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                (&border_none as *const u32).cast::<c_void>(),
+                size_of::<u32>() as u32,
+            );
+            let r_ncrp = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_NCRENDERING_POLICY,
+                (&ncrp_disabled as *const u32).cast::<c_void>(),
+                size_of::<u32>() as u32,
+            );
+            r_corner.is_ok() && r_border.is_ok() && r_ncrp.is_ok()
+        };
+        if ok {
+            window.set_background_appearance(WindowBackgroundAppearance::Transparent);
+        }
+        ok
+    }
+
+    fn toggle_maximize(&self, window: &mut Window) {
+        if window.is_fullscreen() {
+            window.toggle_fullscreen();
+            return;
+        }
+        if let Some(hwnd) = extract_hwnd(window) {
             unsafe {
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_USE_IMMERSIVE_DARK_MODE,
-                    (&dark_flag as *const BOOL).cast::<c_void>(),
-                    size_of::<BOOL>() as u32,
-                );
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_SYSTEMBACKDROP_TYPE,
-                    (&backdrop_none as *const DWM_SYSTEMBACKDROP_TYPE).cast::<c_void>(),
-                    size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
-                );
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_WINDOW_CORNER_PREFERENCE,
-                    (&no_round as *const DWM_WINDOW_CORNER_PREFERENCE).cast::<c_void>(),
-                    size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
-                );
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_BORDER_COLOR,
-                    (&border_none as *const u32).cast::<c_void>(),
-                    size_of::<u32>() as u32,
-                );
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_NCRENDERING_POLICY,
-                    (&ncrp_disabled as *const u32).cast::<c_void>(),
-                    size_of::<u32>() as u32,
-                );
+                let cmd = if IsZoomed(hwnd).as_bool() {
+                    SW_RESTORE
+                } else {
+                    SW_MAXIMIZE
+                };
+                let _ = ShowWindowAsync(hwnd, cmd);
             }
-            true
-        })
+        } else {
+            window.zoom_window();
+        }
     }
 
     fn format_gpui_keystroke(&self, shortcut: &LogicalShortcut) -> String {

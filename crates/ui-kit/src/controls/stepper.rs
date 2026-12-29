@@ -6,8 +6,9 @@ use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder, RenderOnce,
     SharedString, Styled, Window, canvas, div, point, px,
 };
-use ui_theme::{ActiveThemeExt, ControlHeight, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid};
 
+use crate::focus::apply_focus_ring;
 use crate::surface::liquid_glass_layer;
 
 type StepHandler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -48,11 +49,17 @@ impl RenderOnce for Stepper {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let height = grid.snap(self.height.height());
-        let field_r = tokens.radius.control;
+        let metrics = CapsuleMetrics::resolve(self.height, grid);
+        let height = metrics.height;
+        let field_r = self.height.radius(&tokens.radius);
         let spec = tokens.corner(field_r);
         let hover_bg = tokens.control.fill_ghost_hover;
         let chevron_color = tokens.text.secondary;
+        let btn_w = grid.snap(height * 0.76);
+        let chev_w = grid.snap(height * 0.36);
+        let chev_h = grid.snap(height * 0.32);
+        let focus_tokens_inc = tokens.clone();
+        let focus_tokens_dec = tokens.clone();
 
         let inc_id = ElementId::Name(format!("{}-inc", self.id).into());
         let dec_id = ElementId::Name(format!("{}-dec", self.id).into());
@@ -73,8 +80,8 @@ impl RenderOnce for Stepper {
                 }
             },
         )
-        .w(height*0.36)
-        .h(height*0.32);
+        .w(chev_w)
+        .h(chev_h);
 
         let dn_chevron = canvas(
             |_, _, _| (),
@@ -92,17 +99,19 @@ impl RenderOnce for Stepper {
                 }
             },
         )
-        .w(height*0.36)
-        .h(height*0.32);
+        .w(chev_w)
+        .h(chev_h);
 
         let mut inc_btn = gpui_base::Button::new(inc_id)
             .accessibility_label("Increment")
-            .w(height*0.76)
+            .w(btn_w)
             .flex_1()
+            .rounded_t(field_r)
             .flex()
             .items_center()
             .justify_center()
             .hover(move |s| s.bg(hover_bg))
+            .focus_visible(move |s| apply_focus_ring(s, &focus_tokens_inc))
             .child(up_chevron);
         if let Some(h) = self.on_increment {
             inc_btn = inc_btn.on_click(move |_, w, cx| h(w, cx));
@@ -110,12 +119,14 @@ impl RenderOnce for Stepper {
 
         let mut dec_btn = gpui_base::Button::new(dec_id)
             .accessibility_label("Decrement")
-            .w(height*0.76)
+            .w(btn_w)
             .flex_1()
+            .rounded_b(field_r)
             .flex()
             .items_center()
             .justify_center()
             .hover(move |s| s.bg(hover_bg))
+            .focus_visible(move |s| apply_focus_ring(s, &focus_tokens_dec))
             .child(dn_chevron);
         if let Some(h) = self.on_decrement {
             dec_btn = dec_btn.on_click(move |_, w, cx| h(w, cx));
@@ -126,16 +137,18 @@ impl RenderOnce for Stepper {
             .flex_row()
             .items_center()
             .gap(px(5.0))
-            // Numeric value readout field (6.5pt G⁴)
+            // Numeric value readout field (proportional G⁴ squircle)
             .child(
                 div()
                     .relative()
                     .h(height)
-                    .px(height*0.36)
+                    .px(grid.snap(height * 0.36))
                     .rounded(field_r)
                     .flex()
                     .items_center()
-                    .text_size(self.height.font_size())
+                    .font(super::capsule_label::label_font(metrics, cx))
+                    .text_size(metrics.text_size)
+                    .line_height(metrics.line_height)
                     .text_color(tokens.text.primary)
                     .child(liquid_glass_layer(
                         spec,
@@ -148,14 +161,13 @@ impl RenderOnce for Stepper {
                     ))
                     .child(div().relative().child(self.value_label)),
             )
-            // Paired up/down glass stepper (6.5pt G⁴)
+            // Paired up/down glass stepper (proportional G⁴ squircle; keep unclipped so 3.5pt focus rings stay visible)
             .child(
                 div()
                     .relative()
-                    .w(height*0.76)
+                    .w(btn_w)
                     .h(height)
                     .rounded(field_r)
-                    .overflow_hidden()
                     .shadow(tokens.glass.platter_shadow.clone())
                     .child(liquid_glass_layer(
                         tokens.corner(field_r),

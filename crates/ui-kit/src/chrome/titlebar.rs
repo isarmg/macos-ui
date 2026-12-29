@@ -16,6 +16,49 @@ use ui_platform::PlatformContext;
 use ui_theme::{ActiveThemeExt, PhysicalPixelGrid, ThemeTokens};
 
 use crate::chrome::TrafficLights;
+use crate::surface::glass_platter;
+
+/// Cohesive macOS 27 Liquid Glass toolbar capsule grouping related toolbar buttons
+/// (`Titlebars and Toolbars` page) onto a single True Single-Sided G⁴ Continuous Capsule slab.
+#[derive(IntoElement)]
+pub struct ToolbarGroup {
+    height: gpui::Pixels,
+    children: Vec<AnyElement>,
+}
+
+impl Default for ToolbarGroup {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ToolbarGroup {
+    pub fn new() -> Self {
+        Self {
+            height: px(32.0),
+            children: Vec::new(),
+        }
+    }
+
+    pub fn height(mut self, height: gpui::Pixels) -> Self {
+        self.height = height;
+        self
+    }
+}
+
+impl ParentElement for ToolbarGroup {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+impl RenderOnce for ToolbarGroup {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let tokens = cx.theme_tokens().clone();
+        let grid = PhysicalPixelGrid::from_window(window);
+        glass_platter(&tokens, grid, self.height).children(self.children)
+    }
+}
 
 /// Selects which window control style the titlebar presents (strictly OS-agnostic).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,9 +72,24 @@ pub enum WindowControlsStyle {
     Windows11,
 }
 
+/// Apple macOS 27 `Titlebar` density/layout style (`Titlebars and Toolbars` / `Windows` pages).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TitlebarStyle {
+    /// Standard macOS 27 unified toolbar (`36–40pt` desktop compact chrome).
+    #[default]
+    Unified,
+    /// Compact unified toolbar (`32pt` height, matching `Unified Compact Toolbar`).
+    UnifiedCompact,
+    /// Expanded macOS 27 toolbar (`52pt` height, matching `Expanded Toolbar + Title`).
+    Expanded,
+}
+
 #[derive(IntoElement)]
 pub struct Titlebar {
     title: Option<SharedString>,
+    subtitle: Option<SharedString>,
+    document_icon: Option<crate::controls::IconName>,
+    style: TitlebarStyle,
     controls_style: WindowControlsStyle,
     leading: Vec<AnyElement>,
     center: Option<AnyElement>,
@@ -48,11 +106,19 @@ impl Titlebar {
     pub fn new() -> Self {
         Self {
             title: None,
+            subtitle: None,
+            document_icon: None,
+            style: TitlebarStyle::Unified,
             controls_style: WindowControlsStyle::PlatformDefault,
             leading: Vec::new(),
             center: None,
             trailing: Vec::new(),
         }
+    }
+
+    pub fn style(mut self, style: TitlebarStyle) -> Self {
+        self.style = style;
+        self
     }
 
     pub fn controls_style(mut self, style: WindowControlsStyle) -> Self {
@@ -62,6 +128,18 @@ impl Titlebar {
 
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// Optional secondary subtitle beneath/beside the window title (`Document` / path caption).
+    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
+        self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// Optional macOS Document Proxy Icon shown immediately before the window title.
+    pub fn document_icon(mut self, icon: crate::controls::IconName) -> Self {
+        self.document_icon = Some(icon);
         self
     }
 
@@ -90,7 +168,12 @@ impl RenderOnce for Titlebar {
         let insets = platform.titlebar_insets(is_maximized, is_fullscreen);
         let grid = PhysicalPixelGrid::from_window(window);
 
-        let height = grid.snap(insets.height);
+        let raw_h = match self.style {
+            TitlebarStyle::Unified => insets.height,
+            TitlebarStyle::UnifiedCompact => px(32.0),
+            TitlebarStyle::Expanded => px(52.0),
+        };
+        let height = grid.snap(raw_h);
         let (show_custom_traffic_lights, show_win11_controls, leading_inset, trailing_pad) =
             match self.controls_style {
                 WindowControlsStyle::PlatformDefault => (
@@ -141,14 +224,44 @@ impl RenderOnce for Titlebar {
                     .h_full()
                     .children(self.leading)
                     .when_some(self.title, |this, title| {
+                        let doc_icon = self.document_icon;
+                        let subtitle = self.subtitle;
                         this.child(
                             drag_region()
                                 .flex()
+                                .flex_row()
                                 .items_center()
-                                .text_size(tokens.typography.body)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens.text.titlebar)
-                                .child(title),
+                                .gap(px(6.0))
+                                .when_some(doc_icon, |row, icon_name| {
+                                    row.child(
+                                        crate::controls::Icon::new(icon_name)
+                                            .size(px(14.0))
+                                            .color(tokens.text.secondary),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .justify_center()
+                                        .child(
+                                            div()
+                                                .text_size(tokens.typography.body)
+                                                .line_height(px(16.0))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(tokens.text.titlebar)
+                                                .child(title),
+                                        )
+                                        .when_some(subtitle, |col, sub| {
+                                            col.child(
+                                                div()
+                                                    .text_size(tokens.typography.caption1)
+                                                    .line_height(px(13.0))
+                                                    .text_color(tokens.text.tertiary)
+                                                    .child(sub),
+                                            )
+                                        }),
+                                ),
                         )
                     }),
             )
@@ -188,7 +301,7 @@ fn drag_region() -> gpui::Div {
         .window_control_area(WindowControlArea::Drag)
         .on_mouse_down(MouseButton::Left, |event, window, cx| {
             if event.click_count == 2 {
-                window.zoom_window();
+                PlatformContext::global(cx).toggle_maximize(window);
                 cx.stop_propagation();
             }
         })
@@ -260,7 +373,7 @@ fn render_window_controls(
                 .hover(move |s| s.bg(hover_bg))
                 .active(move |s| s.bg(active_bg))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(|_, window, _| window.zoom_window())
+                .on_click(|_, window, cx| PlatformContext::global(cx).toggle_maximize(window))
                 .child(
                     canvas(
                         |_, _, _| (),
@@ -315,13 +428,18 @@ fn render_window_controls(
                 .on_click(|_, window, _| window.remove_window())
                 .child(
                     canvas(
-                        |_, _, _| (),
-                        move |bounds, (), window, _| {
-                            let mouse = window.mouse_position();
-                            let hovered = mouse.x >= bounds.left() - px(18.0)
-                                && mouse.x <= bounds.right() + px(18.0)
-                                && mouse.y >= bounds.top() - close_half_y
-                                && mouse.y <= bounds.bottom() + close_half_y;
+                        move |bounds, window, _| {
+                            let hit_bounds = gpui::Bounds {
+                                origin: point(bounds.origin.x - px(18.0), bounds.origin.y - close_half_y),
+                                size: gpui::size(
+                                    bounds.size.width + px(36.0),
+                                    bounds.size.height + close_half_y * 2.0,
+                                ),
+                            };
+                            window.insert_hitbox(hit_bounds, gpui::HitboxBehavior::Normal)
+                        },
+                        move |bounds, hitbox, window, _| {
+                            let hovered = hitbox.is_hovered(window);
                             let col = if hovered { on_close_hover } else { icon_color };
                             let ox = f32::from(bounds.origin.x);
                             let oy = f32::from(bounds.origin.y);

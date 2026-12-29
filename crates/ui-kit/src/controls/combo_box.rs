@@ -7,10 +7,9 @@ use gpui::{
     App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, PathBuilder,
     RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
-use gpui_base::{Input, InputBase, input::InputState};
+use gpui_base::{Input, InputBase, Selectable, input::InputState};
 use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid};
 
-use crate::focus::focus_ring_shadow;
 use crate::overlay::{MenuItem, MenuList, Popover, PopoverAnchor};
 use crate::surface::{continuous_layer, interactive_continuous_layer};
 
@@ -74,11 +73,6 @@ impl RenderOnce for ComboBox {
         let is_focused = super::sync_input_focus(&self.state, self.disabled, window, cx);
         let current_val: SharedString = self.state.read(cx).value().to_string().into();
 
-        let focus_shadows = if is_focused {
-            focus_ring_shadow(&tokens)
-        } else {
-            Vec::new()
-        };
         let border_color = if is_focused {
             tokens.control.input_border_focus
         } else {
@@ -86,73 +80,100 @@ impl RenderOnce for ComboBox {
         };
         let fill_color = if self.disabled {
             tokens.control.input_bg_disabled
+        } else if tokens.mode.is_dark() && is_focused {
+            gpui::Hsla::from(gpui::rgba(0xFFFFFF18))
         } else {
             tokens.control.input_bg
         };
 
-        let chevron_fg = tokens.text.secondary;
+        let chevron_fg = if self.disabled {
+            tokens.text.disabled
+        } else {
+            tokens.text.secondary
+        };
         let chevron_bg = tokens.control.track_well;
         let chevron_hover = tokens.control.fill_ghost_active;
         let trigger_id = ElementId::Name(format!("{}-drop-trigger", self.id).into());
+        let drop_inset = grid.snap(px((f32::from(height) * 0.14).clamp(2.0, 4.0)));
+        let drop_size = px((f32::from(height) - 2.0 * f32::from(drop_inset)).max(8.0));
+        let drop_r = px((f32::from(radius) - f32::from(drop_inset)).max(2.0));
 
-        let drop_spec = tokens.corner(px(3.5));
-        let drop_trigger = gpui_base::Button::new(trigger_id)
-            .focusable(false)
-            .disabled(self.disabled)
-            .accessibility_label("Show suggestions")
-            .relative()
-            .w(metrics.height*0.72)
-            .h(metrics.height*0.72)
-            .rounded(px(3.5))
-            .flex()
-            .items_center()
-            .justify_center()
-            .hover(|s| s)
-            .child(interactive_continuous_layer(
-                drop_spec,
-                chevron_bg,
-                chevron_hover,
-                self.disabled,
-                None,
-                None,
-            ))
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, (), window, _| {
-                        let ox = f32::from(bounds.origin.x);
-                        let oy = f32::from(bounds.origin.y);
-                        let w = f32::from(bounds.size.width);
-                        let h = f32::from(bounds.size.height);
-                        let mut pb = PathBuilder::stroke(px(1.4));
-                        pb.move_to(point(px(ox + w * 0.24), px(oy + h * 0.36)));
-                        pb.line_to(point(px(ox + w * 0.50), px(oy + h * 0.66)));
-                        pb.line_to(point(px(ox + w * 0.76), px(oy + h * 0.36)));
-                        if let Ok(path) = pb.build() {
-                            window.paint_path(path, chevron_fg);
-                        }
-                    },
-                )
+        let drop_spec = tokens.corner(drop_r);
+        let disabled = self.disabled;
+        let chev_sz = grid.snap(metrics.icon_size * 0.65);
+        let build_drop_trigger = move |is_open: bool| {
+            gpui_base::Button::new(trigger_id)
+                .focusable(false)
+                .disabled(disabled)
+                .open(is_open)
+                .accessibility_label("Show suggestions")
                 .relative()
-                .w(metrics.icon_size*0.65)
-                .h(metrics.icon_size*0.65),
-            );
+                .w(drop_size)
+                .h(drop_size)
+                .rounded(drop_r)
+                .flex()
+                .items_center()
+                .justify_center()
+                .hover(|s| s)
+                .child(interactive_continuous_layer(
+                    drop_spec,
+                    if is_open { chevron_hover } else { chevron_bg },
+                    chevron_hover,
+                    disabled,
+                    None,
+                    None,
+                ))
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, _| {
+                            let ox = f32::from(bounds.origin.x);
+                            let oy = f32::from(bounds.origin.y);
+                            let w = f32::from(bounds.size.width);
+                            let h = f32::from(bounds.size.height);
+                            let mut pb = PathBuilder::stroke(px(1.4));
+                            pb.move_to(point(px(ox + w * 0.24), px(oy + h * 0.36)));
+                            pb.line_to(point(px(ox + w * 0.50), px(oy + h * 0.66)));
+                            pb.line_to(point(px(ox + w * 0.76), px(oy + h * 0.36)));
+                            if let Ok(path) = pb.build() {
+                                window.paint_path(path, chevron_fg);
+                            }
+                        },
+                    )
+                    .relative()
+                    .w(chev_sz)
+                    .h(chev_sz),
+                )
+        };
 
         let options = self.options;
         let input_for_menu = self.state.clone();
         let on_select = self.on_select;
         let menu_id = self.id.clone();
 
-        let dropdown = if self.disabled {
-            drop_trigger.into_any_element()
+        let dropdown = if disabled {
+            build_drop_trigger(false).into_any_element()
         } else {
+            let menu_focus = window
+                .use_keyed_state(
+                    ElementId::Name(format!("{}-cb-menu-focus", self.id).into()),
+                    cx,
+                    |_, cx| cx.focus_handle(),
+                )
+                .read(cx)
+                .clone();
+            let menu_nav_focus = menu_focus.clone();
             Popover::new(ElementId::Name(format!("{}-pop", self.id).into()))
                 .menu_style()
                 .anchor(PopoverAnchor::BottomRight)
-                .trigger(drop_trigger)
+                .track_focus(&menu_focus)
+                .trigger_with(move |is_open, _, _| build_drop_trigger(is_open))
                 .content(move |_pop_state, _window, cx| {
                     let pop_entity = cx.entity().clone();
-                    let mut list = MenuList::new().min_width(px(172.0));
+                    let nav_id = ElementId::Name(format!("{}-cb-nav", menu_id).into());
+                    let mut list = MenuList::new()
+                        .min_width(px(172.0))
+                        .keyboard_navigation(nav_id, &menu_nav_focus);
                     for (idx, opt) in options.iter().enumerate() {
                         let is_sel = *opt == current_val;
                         let val = opt.clone();
@@ -184,8 +205,8 @@ impl RenderOnce for ComboBox {
             .relative()
             .w_full()
             .h(height)
-            .pl(px(8.0))
-            .pr(px(3.0))
+            .pl(grid.snap(px(8.0)))
+            .pr(drop_inset)
             .rounded(radius)
             .flex()
             .flex_row()
@@ -194,8 +215,11 @@ impl RenderOnce for ComboBox {
             .font(super::capsule_label::label_font(metrics, cx))
             .text_size(metrics.text_size)
             .line_height(metrics.line_height)
-            .text_color(tokens.text.primary)
-            .when(!focus_shadows.is_empty(), |s| s.shadow(focus_shadows))
+            .text_color(if self.disabled {
+                tokens.text.disabled
+            } else {
+                tokens.text.primary
+            })
             .child(continuous_layer(
                 spec,
                 Some(fill_color),

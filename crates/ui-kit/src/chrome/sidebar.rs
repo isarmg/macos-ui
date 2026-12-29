@@ -100,11 +100,14 @@ impl RenderOnce for Sidebar {
             SidebarStyle::EdgeToEdge => px(8.0),
             SidebarStyle::Floating => px(6.0), // 16pt floating sidebar - 6pt = 10pt sidebar item (exact!)
         };
+        let scroll_body_id = ElementId::Name(format!("{}-scroll-body", self.id).into());
         let inner_column = div()
             .relative()
             .flex_1()
             .min_w_0()
+            .w_full()
             .h_full()
+            .overflow_hidden()
             .flex()
             .flex_col()
             .p(pad)
@@ -114,16 +117,21 @@ impl RenderOnce for Sidebar {
             })
             .child(
                 div()
-                    .id("sidebar-scroll-body")
+                    .id(scroll_body_id)
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
                     .w_full()
                     .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .children(self.children),
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.0))
+                            .children(self.children),
+                    ),
             )
             .when_some(self.footer, |this, footer| {
                 this.child(div().w_full().min_w_0().flex_shrink_0().child(footer))
@@ -135,6 +143,7 @@ impl RenderOnce for Sidebar {
                 .w(grid.snap(self.width))
                 .h_full()
                 .flex_shrink_0()
+                .overflow_hidden()
                 .flex()
                 .flex_row()
                 .bg(crate::surface::sidebar_background(&tokens))
@@ -147,22 +156,23 @@ impl RenderOnce for Sidebar {
                         .bg(tokens.border.hairline),
                 ),
             SidebarStyle::Floating => {
-                // Floats directly over the unified L1 canvas (no separate gray gutter box!)
+                // Floats cleanly over the host's unified canvas with equal inset on all 4 sides
+                // (no hard right-edge gutter seam or clipped shadow).
+                let pad = grid.snap(px(8.0));
                 let radius = tokens.radius.floating_sidebar;
                 let spec = tokens.corner(radius);
+                let shadow_r = px(f32::from(radius) * 1.15);
                 div()
                     .id(self.id)
                     .w(grid.snap(self.width))
                     .h_full()
                     .flex_shrink_0()
-                    .p(px(10.0))
-                    .pr(px(0.0))
-                    .bg(crate::surface::sidebar_background(&tokens))
+                    .p(pad)
                     .child(
                         div()
                             .relative()
                             .size_full()
-                            .rounded(radius)
+                            .rounded(shadow_r)
                             .flex()
                             .flex_col()
                             .shadow(tokens.glass.floating_sidebar_shadow.clone())
@@ -228,12 +238,19 @@ impl RenderOnce for SidebarGroup {
 }
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type ExpandHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+/// Maximum supported macOS 27 Sidebar tree hierarchy level (`Level 0..=4`).
+pub const MAX_SIDEBAR_LEVEL: usize = 4;
 
 #[derive(IntoElement)]
 pub struct SidebarItem {
     id: ElementId,
     label: SharedString,
     badge: Option<SharedString>,
+    leading_icon: Option<AnyElement>,
+    level: usize,
+    expandable: Option<(bool, Option<ExpandHandler>)>,
     selected: bool,
     on_click: Option<ClickHandler>,
 }
@@ -244,6 +261,9 @@ impl SidebarItem {
             id: id.into(),
             label: label.into(),
             badge: None,
+            leading_icon: None,
+            level: 0,
+            expandable: None,
             selected: false,
             on_click: None,
         }
@@ -251,6 +271,28 @@ impl SidebarItem {
 
     pub fn badge(mut self, badge: impl Into<SharedString>) -> Self {
         self.badge = Some(badge.into());
+        self
+    }
+
+    /// Optional leading vector icon (`Icon` / `TagDot`).
+    pub fn leading_icon(mut self, icon: impl IntoElement) -> Self {
+        self.leading_icon = Some(icon.into_any_element());
+        self
+    }
+
+    /// Hierarchical outline indentation level (`0..=4`, matching Apple macOS 27 `Sidebars` Levels 0–4).
+    pub fn level(mut self, level: usize) -> Self {
+        self.level = level.min(MAX_SIDEBAR_LEVEL);
+        self
+    }
+
+    /// Turns this item into a collapsible sidebar tree branch with an interactive disclosure chevron.
+    pub fn expandable(
+        mut self,
+        expanded: bool,
+        on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.expandable = Some((expanded, Some(Rc::new(on_toggle))));
         self
     }
 
@@ -282,6 +324,12 @@ impl RenderOnce for SidebarItem {
             tokens.text.tertiary
         };
         let badge_font_sz = tokens.typography.caption;
+        let chevron_color = if selected {
+            tokens.control.sidebar_selection_text
+        } else {
+            tokens.text.tertiary
+        };
+        let indent = px(8.0 + (self.level as f32) * 14.0);
 
         let bg = if selected {
             tokens.control.sidebar_selection_bg
@@ -294,18 +342,27 @@ impl RenderOnce for SidebarItem {
             tokens.control.fill_ghost_hover
         };
 
+        let selected_border = if selected && tokens.mode.is_dark() {
+            Some((tokens.control.accent_tinted_rim, grid.hairline()))
+        } else {
+            None
+        };
+
+        let chevron_id = ElementId::Name(format!("{}-disclosure", self.id).into());
         let mut btn = gpui_base::Button::new(self.id)
             .selected(selected)
             .accessibility_label(self.label.clone())
             .relative()
             .w_full()
             .h(item_h)
-            .px(px(8.0))
+            .pl(indent)
+            .pr(px(8.0))
             .rounded(tokens.radius.sidebar_item)
             .flex()
             .flex_row()
             .items_center()
             .justify_between()
+            .gap(px(6.0))
             .text_size(tokens.typography.body)
             .when(selected, |s| {
                 s.text_color(tokens.control.sidebar_selection_text)
@@ -322,14 +379,58 @@ impl RenderOnce for SidebarItem {
                 bg,
                 hover_bg,
                 false,
-                None,
+                selected_border,
                 None,
             ))
-            .child(div().relative().truncate().child(self.label))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .when_some(self.expandable, |row, (expanded, on_toggle)| {
+                        let next_state = !expanded;
+                        let icon_name = if expanded {
+                            crate::controls::IconName::ChevronDown
+                        } else {
+                            crate::controls::IconName::ChevronRight
+                        };
+                        row.child(
+                            div()
+                                .id(chevron_id)
+                                .w(px(14.0))
+                                .h(px(14.0))
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(ref handler) = on_toggle {
+                                        handler(next_state, window, cx);
+                                    }
+                                })
+                                .child(
+                                    crate::controls::Icon::new(icon_name)
+                                        .size(px(10.0))
+                                        .color(chevron_color),
+                                ),
+                        )
+                    })
+                    .when_some(self.leading_icon, |row, icon| {
+                        row.child(div().flex_shrink_0().child(icon))
+                    })
+                    .child(div().flex_1().min_w_0().truncate().child(self.label)),
+            )
             .when_some(self.badge, |this, badge| {
                 this.child(
                     div()
                         .relative()
+                        .flex_shrink_0()
                         .text_size(badge_font_sz)
                         .text_color(badge_color)
                         .child(badge),
@@ -341,5 +442,43 @@ impl RenderOnce for SidebarItem {
         }
 
         btn
+    }
+}
+
+/// Multi-level collapsible container pairing a branch [`SidebarItem`] with its indented children.
+#[derive(IntoElement)]
+pub struct SidebarTreeNode {
+    item: SidebarItem,
+    expanded: bool,
+    children: Vec<AnyElement>,
+}
+
+impl SidebarTreeNode {
+    pub fn new(item: SidebarItem, expanded: bool) -> Self {
+        Self {
+            item,
+            expanded,
+            children: Vec::new(),
+        }
+    }
+}
+
+impl ParentElement for SidebarTreeNode {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+impl RenderOnce for SidebarTreeNode {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(self.item)
+            .when(self.expanded && !self.children.is_empty(), |col| {
+                col.children(self.children)
+            })
     }
 }

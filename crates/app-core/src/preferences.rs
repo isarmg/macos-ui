@@ -30,13 +30,19 @@ pub enum DensityPreference {
     Regular,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserPreferences {
     pub appearance: AppearancePreference,
     pub backdrop: BackdropPreference,
     pub density: DensityPreference,
     pub sidebar_visible: bool,
     pub simulate_inactive: bool,
+}
+
+impl Default for UserPreferences {
+    fn default() -> Self {
+        Self::desktop_default()
+    }
 }
 
 impl UserPreferences {

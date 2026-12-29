@@ -44,7 +44,7 @@ impl Render for CapsuleAudit {
         let mut root=div().size_full().p(px(18.0)).flex().flex_col()
             .bg(tokens.surface.l1_card).font(font).text_color(tokens.text.primary).gap(px(4.0))
             .child(div().text_size(px(21.0)).font_weight(gpui::FontWeight::BOLD).child("Caller-owned capsule height / 自定义高度"))
-            .child(div().text_size(px(12.0)).child(format!("Explicit H/font: {}/{} px, {}/{} px • body density {}",sizes[0].get(),sizes[0].get()/5*3,sizes[1].get(),sizes[1].get()/5*3,self.text_scale.label())));
+            .child(div().text_size(px(12.0)).child(format!("Explicit H/font: {}/{:.1} px, {}/{:.1} px • body density {}",sizes[0].get(),f32::from(sizes[0].font_size()),sizes[1].get(),f32::from(sizes[1].font_size()),self.text_scale.label())));
         let mut heading=div().flex().flex_row().items_center()
             .child(cell(div().text_size(px(11.0)).child("高度 / 文本"),28.0));
         for label in ["Primary","Secondary","Tinted","Ghost","Danger","Segment","Badge","Chip"] {

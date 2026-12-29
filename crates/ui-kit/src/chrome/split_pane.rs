@@ -6,12 +6,12 @@
 //!   that smoothly highlights in Accent color on pointer hover/drag
 //! - Live continuous dragging computed directly against the split container's laid-out bounds.
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, CursorStyle, ElementId, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, RenderOnce, Styled, Window, canvas, div, prelude::FluentBuilder, px,
+    AnyElement, App, CursorStyle, DispatchPhase, ElementId, InteractiveElement, IntoElement,
+    MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce, SharedString,
+    Styled, Window, canvas, div, prelude::FluentBuilder, px,
 };
 use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
 
@@ -75,26 +75,41 @@ impl RenderOnce for SplitPane {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let hairline = grid.hairline();
-        let min_w: f32 = self.min_leading.into();
-        let max_w: f32 = self.max_leading.into();
-        let clamped_w = grid.snap(px(f32::from(self.leading_width).clamp(min_w, max_w)));
+        let raw_min = f32::from(self.min_leading);
+        let min_w = if raw_min.is_finite() {
+            raw_min.max(0.0)
+        } else {
+            0.0
+        };
+        let raw_max = f32::from(self.max_leading);
+        let max_w = if raw_max.is_finite() {
+            raw_max.max(min_w)
+        } else {
+            min_w
+        };
+        let raw_leading = f32::from(self.leading_width);
+        let safe_leading = if raw_leading.is_finite() {
+            raw_leading
+        } else {
+            min_w
+        };
+        let clamped_w = grid.snap(px(safe_leading.clamp(min_w, max_w)));
 
-        let container_bounds: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::new(Cell::new(None));
-        let bounds_for_canvas = container_bounds.clone();
-        let bounds_for_move = container_bounds.clone();
         let on_resize = self.on_resize.clone();
         let accent = tokens.control.accent;
         let line_idle = tokens.border.hairline;
         let divider_id = ElementId::Name(format!("{}-divider", self.id).into());
+        let divider_group = SharedString::from(format!("{}-split-divider", self.id));
+        let divider_group_hover = divider_group.clone();
         let dragging_state = window.use_keyed_state(
             ElementId::Name(format!("{}-drag-state", self.id).into()),
             cx,
             |_, _| false,
         );
+        let is_dragging = *dragging_state.read(cx);
         let drag_down = dragging_state.clone();
         let drag_move = dragging_state.clone();
-        let drag_up = dragging_state.clone();
-        let drag_up_out = dragging_state;
+        let drag_up = dragging_state;
 
         div()
             .id(self.id)
@@ -105,10 +120,62 @@ impl RenderOnce for SplitPane {
             .flex_row()
             .child(
                 canvas(
-                    move |bounds, _, _| {
-                        bounds_for_canvas.set(Some(bounds));
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        if !is_dragging {
+                            return;
+                        }
+                        let dm = drag_move.clone();
+                        let cb = on_resize.clone();
+                        window.on_mouse_event(
+                            move |event: &MouseMoveEvent, phase, window, cx| {
+                                if phase != DispatchPhase::Bubble || !*dm.read(cx) {
+                                    return;
+                                }
+                                if event.pressed_button != Some(MouseButton::Left) {
+                                    dm.update(cx, |d, cx| {
+                                        *d = false;
+                                        cx.notify();
+                                    });
+                                    window.refresh();
+                                    return;
+                                }
+                                if let Some(handler) = cb.as_ref() {
+                                    // Subtract half the 7px divider hit zone so drag aligns with divider center.
+                                    let rel_x = f32::from(event.position.x)
+                                        - f32::from(bounds.origin.x)
+                                        - 3.5;
+                                    let upper = (f32::from(bounds.size.width) - 120.0)
+                                        .min(max_w)
+                                        .max(min_w);
+                                    let next = px(rel_x.clamp(min_w, upper));
+                                    handler(next, window, cx);
+                                }
+                            },
+                        );
+                        let du = drag_up.clone();
+                        window.on_mouse_event(
+                            move |event: &MouseUpEvent, phase, window, cx| {
+                                if phase != DispatchPhase::Bubble
+                                    || event.button != MouseButton::Left
+                                {
+                                    return;
+                                }
+                                let changed = du.update(cx, |d, cx| {
+                                    if *d {
+                                        *d = false;
+                                        cx.notify();
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                });
+                                if changed {
+                                    window.refresh();
+                                }
+                            },
+                        );
                     },
-                    |_, _, _, _| {},
                 )
                 .absolute()
                 .inset_0(),
@@ -120,7 +187,7 @@ impl RenderOnce for SplitPane {
                     .w(clamped_w)
                     .h_full()
                     .flex_shrink_0()
-                    .min_w(self.min_leading)
+                    .min_w(px(min_w))
                     .when_some(self.leading, |el, child| el.child(child)),
             )
             // Interactive resize divider (7px comfortable hit zone, 1 physical-pixel hairline)
@@ -135,16 +202,22 @@ impl RenderOnce for SplitPane {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .group("split-divider")
+                    .group(divider_group)
                     .child(
                         div()
-                            .w(hairline)
+                            .w(if is_dragging { px(2.0) } else { hairline })
                             .h_full()
-                            .bg(line_idle)
-                            .group_hover("split-divider", move |s| s.w(px(2.0)).bg(accent)),
+                            .bg(if is_dragging { accent } else { line_idle })
+                            .group_hover(divider_group_hover, move |s| s.w(px(2.0)).bg(accent)),
                     )
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        drag_down.update(cx, |d, _| *d = true);
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        drag_down.update(cx, |d, cx| {
+                            if !*d {
+                                *d = true;
+                                cx.notify();
+                            }
+                        });
+                        window.refresh();
                         cx.stop_propagation();
                     }),
             )
@@ -157,28 +230,236 @@ impl RenderOnce for SplitPane {
                     .h_full()
                     .when_some(self.trailing, |el, child| el.child(child)),
             )
-            .on_mouse_move(move |event, window, cx| {
-                if !*drag_move.read(cx) {
-                    return;
-                }
-                if event.pressed_button != Some(MouseButton::Left) {
-                    drag_move.update(cx, |d, _| *d = false);
-                    return;
-                }
-                if let (Some(bounds), Some(handler)) =
-                    (bounds_for_move.get(), on_resize.as_ref())
-                {
-                    let rel_x = f32::from(event.position.x) - f32::from(bounds.origin.x);
-                    let upper = (f32::from(bounds.size.width) - 120.0).max(min_w).min(max_w);
-                    let next = px(rel_x.clamp(min_w, upper));
-                    handler(next, window, cx);
-                }
-            })
-            .on_mouse_up(MouseButton::Left, move |_, _, cx| {
-                drag_up.update(cx, |d, _| *d = false);
-            })
-            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
-                drag_up_out.update(cx, |d, _| *d = false);
-            })
+    }
+}
+
+/// Proportional N-pane horizontal split layout (`MultiSplitPane`) with draggable 1px dividers
+/// and automatic ratio normalization.
+type MultiResizeHandler = Rc<dyn Fn(Vec<f32>, &mut Window, &mut App)>;
+
+/// Adjusts two adjacent pane weights `(idx, idx + 1)` by `delta_ratio`, clamping each pane to `min_ratio`.
+pub fn adjust_pane_ratios(ratios: &[f32], divider_idx: usize, delta_ratio: f32, min_ratio: f32) -> Vec<f32> {
+    let mut out = ratios.to_vec();
+    if divider_idx + 1 >= out.len() {
+        return out;
+    }
+    let pair_sum = out[divider_idx] + out[divider_idx + 1];
+    let min_r = min_ratio.min(pair_sum * 0.45);
+    let next_left = (out[divider_idx] + delta_ratio).clamp(min_r, (pair_sum - min_r).max(min_r));
+    out[divider_idx] = next_left;
+    out[divider_idx + 1] = (pair_sum - next_left).max(min_r);
+    out
+}
+
+#[derive(IntoElement)]
+pub struct MultiSplitPane {
+    id: ElementId,
+    panes: Vec<AnyElement>,
+    ratios: Vec<f32>,
+    min_ratio: f32,
+    on_resize: Option<MultiResizeHandler>,
+}
+
+impl MultiSplitPane {
+    pub fn new(
+        id: impl Into<ElementId>,
+        panes: impl IntoIterator<Item = AnyElement>,
+        ratios: Vec<f32>,
+    ) -> Self {
+        let panes: Vec<AnyElement> = panes.into_iter().collect();
+        let norm = if ratios.len() == panes.len() && !panes.is_empty() {
+            let clean: Vec<f32> = ratios
+                .into_iter()
+                .map(|r| if r.is_finite() { r.max(0.05) } else { 1.0 })
+                .collect();
+            let sum: f32 = clean.iter().sum();
+            clean.into_iter().map(|r| r / sum.max(1e-4)).collect()
+        } else if !panes.is_empty() {
+            vec![1.0 / panes.len() as f32; panes.len()]
+        } else {
+            Vec::new()
+        };
+        Self {
+            id: id.into(),
+            panes,
+            ratios: norm,
+            min_ratio: 0.12,
+            on_resize: None,
+        }
+    }
+
+    pub fn min_ratio(mut self, ratio: f32) -> Self {
+        self.min_ratio = ratio.clamp(0.05, 0.4);
+        self
+    }
+
+    pub fn on_resize(
+        mut self,
+        handler: impl Fn(Vec<f32>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_resize = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for MultiSplitPane {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let tokens = cx.theme_tokens().clone();
+        let grid = PhysicalPixelGrid::from_window(window);
+        let hairline = grid.hairline();
+        let accent = tokens.control.accent;
+        let line_idle = tokens.border.hairline;
+
+        let drag_state = window.use_keyed_state(
+            ElementId::Name(format!("{}-ms-drag", self.id).into()),
+            cx,
+            |_, _| Option::<(usize, f32, Vec<f32>)>::None,
+        );
+        let active_div = drag_state.read(cx).as_ref().map(|(i, _, _)| *i);
+        let ds_move = drag_state.clone();
+        let ds_up = drag_state.clone();
+        let on_resize = self.on_resize.clone();
+        let min_ratio = self.min_ratio;
+        let total = self.panes.len();
+
+        let mut row = div()
+            .id(self.id.clone())
+            .relative()
+            .w_full()
+            .h_full()
+            .flex()
+            .flex_row()
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        if active_div.is_none() {
+                            return;
+                        }
+                        let dm = ds_move.clone();
+                        let cb = on_resize.clone();
+                        let dividers_w = (total.saturating_sub(1) as f32) * 7.0;
+                        let total_w = (f32::from(bounds.size.width) - dividers_w).max(1.0);
+                        window.on_mouse_event(
+                            move |event: &MouseMoveEvent, phase, window, cx| {
+                                if phase != DispatchPhase::Bubble {
+                                    return;
+                                }
+                                let Some((div_idx, start_x, start_ratios)) = dm.read(cx).clone()
+                                else {
+                                    return;
+                                };
+                                if event.pressed_button != Some(MouseButton::Left) {
+                                    dm.update(cx, |s, cx| {
+                                        *s = None;
+                                        cx.notify();
+                                    });
+                                    window.refresh();
+                                    return;
+                                }
+                                if let Some(handler) = cb.as_ref() {
+                                    let delta_r = (f32::from(event.position.x) - start_x) / total_w;
+                                    let next = adjust_pane_ratios(
+                                        &start_ratios,
+                                        div_idx,
+                                        delta_r,
+                                        min_ratio,
+                                    );
+                                    handler(next, window, cx);
+                                }
+                            },
+                        );
+                        let du = ds_up.clone();
+                        window.on_mouse_event(
+                            move |event: &MouseUpEvent, phase, window, cx| {
+                                if phase == DispatchPhase::Bubble
+                                    && event.button == MouseButton::Left
+                                    && du.read(cx).is_some()
+                                {
+                                    du.update(cx, |s, cx| {
+                                        *s = None;
+                                        cx.notify();
+                                    });
+                                    window.refresh();
+                                }
+                            },
+                        );
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            );
+
+        for (idx, pane) in self.panes.into_iter().enumerate() {
+            let weight = self.ratios.get(idx).copied().unwrap_or(1.0);
+            row = row.child(
+                div()
+                    .relative()
+                    .flex_grow(weight)
+                    .flex_shrink(1.0)
+                    .flex_basis(px(0.0))
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(pane),
+            );
+            if idx + 1 < total {
+                let is_drag = active_div == Some(idx);
+                let ds_down = drag_state.clone();
+                let start_ratios = self.ratios.clone();
+                let grp = SharedString::from(format!("{}-msdiv-{}", self.id, idx));
+                let grp_hov = grp.clone();
+                row = row.child(
+                    div()
+                        .id(ElementId::Name(format!("{}-div-{}", self.id, idx).into()))
+                        .relative()
+                        .w(px(7.0))
+                        .h_full()
+                        .flex_shrink_0()
+                        .cursor(CursorStyle::ResizeLeftRight)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .group(grp)
+                        .child(
+                            div()
+                                .w(if is_drag { px(2.0) } else { hairline })
+                                .h_full()
+                                .bg(if is_drag { accent } else { line_idle })
+                                .group_hover(grp_hov, move |s| s.w(px(2.0)).bg(accent)),
+                        )
+                        .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
+                            let sx = f32::from(ev.position.x);
+                            let sr = start_ratios.clone();
+                            ds_down.update(cx, |s, cx| {
+                                *s = Some((idx, sx, sr));
+                                cx.notify();
+                            });
+                            window.refresh();
+                            cx.stop_propagation();
+                        }),
+                );
+            }
+        }
+
+        row
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::adjust_pane_ratios;
+
+    #[test]
+    fn multi_split_preserves_total_weight_and_clamps_minimum() {
+        let init = vec![0.25, 0.50, 0.25];
+        let next = adjust_pane_ratios(&init, 0, 0.15, 0.12);
+        let sum: f32 = next.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-4);
+        assert!((next[0] - 0.40).abs() < 1e-4);
+        assert!((next[1] - 0.35).abs() < 1e-4);
+
+        let clamped = adjust_pane_ratios(&init, 0, -0.50, 0.12);
+        assert!(clamped[0] >= 0.12 - 1e-4);
     }
 }
