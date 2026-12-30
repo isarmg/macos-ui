@@ -1,0 +1,4 @@
+# Preserve exact byte-for-byte line endings in vendored crates so
+# `.cargo-checksum.json` hashes never break across Windows/macOS/Linux clones,
+# and mark vendored code for GitHub language stats / collapsed diffs.
+vendor/** -text linguist-vendored

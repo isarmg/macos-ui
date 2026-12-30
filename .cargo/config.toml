@@ -1,0 +1,13 @@
+# Offline build configuration for macos-ui.
+# All Rust crate dependencies are vendored inside `vendor/` so builds and tests
+# require only the local compiler/SDK toolchain with zero network or external
+# Cargo registry access.
+
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+
+[net]
+offline = true
