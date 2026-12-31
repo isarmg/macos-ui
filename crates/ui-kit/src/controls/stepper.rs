@@ -102,11 +102,12 @@ impl RenderOnce for Stepper {
         .w(chev_w)
         .h(chev_h);
 
+        let inner_r = px((f32::from(field_r) - 1.5).max(2.0));
         let mut inc_btn = gpui_base::Button::new(inc_id)
             .accessibility_label("Increment")
-            .w(btn_w)
+            .w_full()
             .flex_1()
-            .rounded_t(field_r)
+            .rounded_t(inner_r)
             .flex()
             .items_center()
             .justify_center()
@@ -119,9 +120,9 @@ impl RenderOnce for Stepper {
 
         let mut dec_btn = gpui_base::Button::new(dec_id)
             .accessibility_label("Decrement")
-            .w(btn_w)
+            .w_full()
             .flex_1()
-            .rounded_b(field_r)
+            .rounded_b(inner_r)
             .flex()
             .items_center()
             .justify_center()

@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """
-Prunes `vendor/` for lean, deterministic offline compilation on the active target platform
-(default: `x86_64-pc-windows-msvc`), while preserving `Cargo.lock` compatibility (`--frozen`).
+Prunes `vendor/` for lean, deterministic offline compilation across all supported desktop targets:
+- macOS Apple Silicon (`aarch64-apple-darwin`)
+- Linux x86_64 & ARM64 (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`)
+- Windows 11 x86_64 & ARM64 (`x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`)
+
+while preserving `Cargo.lock` compatibility (`--frozen`).
 
 Pruning stages:
-1. Stub non-target platform crates (~310+ macOS/Linux/WASM/GNU/ARM/32-bit crates) to minimal
-   `Cargo.toml` + empty declared target files (~1 KB each instead of 10-50 MB).
-2. Feature-prune `windows`, `windows-sys`, and `winapi` source trees by parsing `mod.rs`
-   `#[cfg(feature = "...")]` gates against `cargo metadata`'s resolved enabled features.
+1. Compute the union of reachable crates and enabled features across all target triples; stub
+   only truly unreachable crates (WASM, i686, GNU-Windows, Android, iOS, unused duplicate versions)
+   to minimal `Cargo.toml` + empty declared target files (~1 KB each).
+2. Feature-prune `windows`, `windows-sys`, and `winapi` source trees using the union of enabled
+   features across all preserved targets.
 3. Strip unreferenced non-build bloat directories (`tests`, `benches`, `examples`, `docs`,
    `testdata`, `fixtures`, `fuzz`, `.github`, etc.) from active crates, preserving any
-   explicitly declared target paths or `include_*!` references.
+   explicitly declared target paths, `build.rs` reads, or non-test `include_*!` references.
 """
 
 from __future__ import annotations
@@ -117,16 +122,27 @@ def declared_target_paths(manifest_path: Path) -> set[str]:
 
     lib = data.get("lib")
     if isinstance(lib, dict) and isinstance(lib.get("path"), str):
-        paths.add(lib["path"].replace("\\", "/"))
+        paths.add(lib["path"].replace("\\", "/").lstrip("./"))
     elif (manifest_path.parent / "src" / "lib.rs").exists():
         paths.add("src/lib.rs")
+
+    if (manifest_path.parent / "src" / "main.rs").exists():
+        paths.add("src/main.rs")
 
     for section in ("bin", "example", "test", "bench"):
         entries = data.get(section)
         if isinstance(entries, list):
             for entry in entries:
-                if isinstance(entry, dict) and isinstance(entry.get("path"), str):
-                    paths.add(entry["path"].replace("\\", "/"))
+                if not isinstance(entry, dict):
+                    continue
+                if isinstance(entry.get("path"), str):
+                    paths.add(entry["path"].replace("\\", "/").lstrip("./"))
+                elif section == "bin" and isinstance(entry.get("name"), str):
+                    bname = entry["name"]
+                    for cand in (f"src/bin/{bname}.rs", f"src/bin/{bname}/main.rs", "src/main.rs"):
+                        if (manifest_path.parent / cand).exists():
+                            paths.add(cand)
+                            break
 
     return paths
 
@@ -183,15 +199,21 @@ def prune_cfg_tree(root_dir: Path, enabled_features: set[str]) -> int:
         for feat, mod_name in CFG_MOD_RE.findall(text):
             gated.setdefault(mod_name, set()).add(feat)
 
-        # Find any unconditional `mod foo;` declarations (never prune those)
+        # Find any unconditional or compound-cfg `mod foo;` declarations (never prune those)
         unconditional: set[str] = set()
         lines = text.splitlines()
         for idx, line in enumerate(lines):
             m = re.match(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r#)?([A-Za-z0-9_]+)\s*;", line)
             if m:
                 prev = lines[idx - 1].strip() if idx > 0 else ""
-                if not prev.startswith("#[cfg(") and not line.lstrip().startswith("#[cfg("):
+                combined = f"{prev}\n{line}" if prev.startswith("#[cfg(") else line
+                if not CFG_MOD_RE.search(combined):
                     unconditional.add(m.group(1))
+
+        for mod_name in unconditional:
+            sub_dir = cur_dir / mod_name
+            if sub_dir.is_dir():
+                walk(sub_dir)
 
         for mod_name, feats in gated.items():
             if mod_name in unconditional:
@@ -246,10 +268,20 @@ def crate_build_references_dir(crate_dir: Path, dir_name: str) -> bool:
         except Exception:
             return True
 
+    # Resolve custom build script path if declared in Cargo.toml
+    build_rs = crate_dir / "build.rs"
+    if manifest_path.is_file():
+        try:
+            b = tomllib.loads(manifest_path.read_text(encoding="utf-8")).get("package", {}).get("build")
+            if isinstance(b, str):
+                build_rs = crate_dir / b
+        except Exception:
+            pass
+
     # For `tests` / `benches` / `examples`, external dependency crates never compile their own tests/examples.
-    # Only keep them if `build.rs` explicitly reads from them.
+    # Only keep the entire directory if `build.rs` explicitly reads from it; individual `include_*!` files
+    # referenced in `src/` are preserved separately by `src_included_paths`.
     if dir_name.lower() in {"tests", "test", "benches", "bench", "examples", "example", "testdata", "fixtures", "fuzz", ".github", ".gitlab", "ci", "screenshots", "artwork"}:
-        build_rs = crate_dir / "build.rs"
         if build_rs.is_file():
             content = build_rs.read_text(encoding="utf-8", errors="ignore")
             if f"{dir_name}/" in content or f"{dir_name}\\" in content or f'"{dir_name}"' in content:
@@ -259,7 +291,6 @@ def crate_build_references_dir(crate_dir: Path, dir_name: str) -> bool:
     # For `docs`/`doc`, keep if `#![doc = include_str!("../doc/...")]` appears in `src/`.
     needles = (f"{dir_name}/", f"{dir_name}\\", f'"{dir_name}"')
     check_files: list[Path] = []
-    build_rs = crate_dir / "build.rs"
     if build_rs.is_file():
         check_files.append(build_rs)
     src_dir = crate_dir / "src"
@@ -291,17 +322,17 @@ def declared_non_build_paths(manifest_path: Path) -> set[str]:
         if isinstance(entries, list):
             for entry in entries:
                 if isinstance(entry, dict) and isinstance(entry.get("path"), str):
-                    paths.add(entry["path"].replace("\\", "/"))
+                    paths.add(entry["path"].replace("\\", "/").lstrip("./"))
     return paths
 
 
-DOC_INCLUDE_RE = re.compile(
-    r'#!?\[doc\s*=\s*include_str!\s*\(\s*"([^"]+)"\s*\)\s*\]'
+SRC_INCLUDE_RE = re.compile(
+    r'include(?:_bytes|_str)?!\s*\(\s*r#*"([^"]+)"#*\s*\)'
 )
 
 
 def doc_included_paths(crate_dir: Path) -> set[Path]:
-    """Finds exact files inside `crate_dir` referenced by `#[doc = include_str!(...)]` in `src/`."""
+    """Finds exact files inside `crate_dir` referenced by non-test `include_*!` in `src/`."""
     kept: set[Path] = set()
     src_dir = crate_dir / "src"
     if not src_dir.is_dir():
@@ -316,7 +347,12 @@ def doc_included_paths(crate_dir: Path) -> set[Path]:
                 content = fp.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
-            for rel in DOC_INCLUDE_RE.findall(content):
+            # Stop scanning at `#[cfg(test)] mod` to avoid keeping test fixture corpora
+            test_mod = re.search(r"#\[cfg\(test\)\]\s*(?:pub\s+)?mod\b", content)
+            scan_text = content[: test_mod.start()] if test_mod else content
+            for rel in SRC_INCLUDE_RE.findall(scan_text):
+                if rel.startswith("/") or "$" in rel or "{" in rel:
+                    continue
                 target = (fp.parent / rel).resolve()
                 try:
                     target.relative_to(crate_resolved)
@@ -372,12 +408,30 @@ def prune_active_crate_bloat(crate_dir: Path, package_checksum: str | None) -> i
     return saved
 
 
+DEFAULT_TARGETS = (
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Prune vendored crates for lean offline builds.")
     parser.add_argument("--toolchain", default="+1.100.0", help="Cargo toolchain selector")
-    parser.add_argument("--target", default="x86_64-pc-windows-msvc", help="Target triple to preserve")
+    parser.add_argument(
+        "--targets",
+        default=",".join(DEFAULT_TARGETS),
+        help="Comma-separated list of target triples to preserve",
+    )
     parser.add_argument("--vendor-dir", default="vendor", help="Vendor directory path")
     args = parser.parse_args()
+
+    targets = [t.strip() for t in args.targets.split(",") if t.strip()]
+    if not targets:
+        print("ERROR: at least one target triple must be specified", file=sys.stderr)
+        return 1
 
     repo_root = Path.cwd()
     vendor_root = (repo_root / args.vendor_dir).resolve()
@@ -386,6 +440,7 @@ def main() -> int:
         return 1
 
     before_bytes = dir_size_bytes(vendor_root)
+    print(f"Targets preserved  : {', '.join(targets)}")
     print(f"Initial vendor size: {before_bytes / 1024 / 1024:.2f} MB")
 
     lock_checksums = load_lockfile_checksums(repo_root / "Cargo.lock")
@@ -404,43 +459,49 @@ def main() -> int:
                     ck_file.write_text(json.dumps(cur), encoding="utf-8")
             except Exception:
                 write_checksum(d, ck)
+        elif ck:
+            write_checksum(d, ck)
 
-    # Compute exact reachable package (name, version) set via `cargo tree`
-    tree_cmd = ["cargo"]
-    if args.toolchain:
-        tree_cmd.append(args.toolchain)
-    tree_cmd.extend(
-        ["tree", "--workspace", "--target", args.target, "--prefix", "none", "--format", "{p}"]
-    )
-    tree_out = subprocess.check_output(tree_cmd, text=True)
-    reachable_nv: set[tuple[str, str]] = set()
-    for line in tree_out.splitlines():
-        parts = line.strip().split()
-        if len(parts) >= 2 and parts[1].startswith("v"):
-            reachable_nv.add((parts[0], parts[1][1:]))
-
-    cmd = ["cargo"]
-    if args.toolchain:
-        cmd.append(args.toolchain)
-    cmd.extend(["metadata", "--filter-platform", args.target, "--format-version", "1"])
-    raw = subprocess.check_output(cmd, text=True)
-    meta = json.loads(raw)
-
-    pkgs_by_id = {p["id"]: p for p in meta["packages"]}
+    # Compute the union of reachable crates and enabled features across all target triples.
     active_dirs: dict[Path, tuple[str, str, set[str]]] = {}
-    for node in meta["resolve"]["nodes"]:
-        pkg = pkgs_by_id[node["id"]]
-        if not pkg.get("source"):
-            continue
-        if (pkg["name"], pkg["version"]) not in reachable_nv:
-            continue
-        crate_dir = Path(pkg["manifest_path"]).resolve().parent
-        try:
-            crate_dir.relative_to(vendor_root)
-        except ValueError:
-            continue
-        feats = set(node.get("features", []))
-        active_dirs[crate_dir] = (pkg["name"], pkg["version"], feats)
+    for target in targets:
+        tree_cmd = ["cargo"]
+        if args.toolchain:
+            tree_cmd.append(args.toolchain)
+        tree_cmd.extend(
+            ["tree", "--workspace", "--target", target, "--prefix", "none", "--format", "{p}"]
+        )
+        tree_out = subprocess.check_output(tree_cmd, text=True)
+        reachable_nv: set[tuple[str, str]] = set()
+        for line in tree_out.splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[1].startswith("v"):
+                reachable_nv.add((parts[0], parts[1][1:]))
+
+        cmd = ["cargo"]
+        if args.toolchain:
+            cmd.append(args.toolchain)
+        cmd.extend(["metadata", "--filter-platform", target, "--format-version", "1"])
+        raw = subprocess.check_output(cmd, text=True)
+        meta = json.loads(raw)
+
+        pkgs_by_id = {p["id"]: p for p in meta["packages"]}
+        for node in meta["resolve"]["nodes"]:
+            pkg = pkgs_by_id[node["id"]]
+            if not pkg.get("source"):
+                continue
+            if (pkg["name"], pkg["version"]) not in reachable_nv:
+                continue
+            crate_dir = Path(pkg["manifest_path"]).resolve().parent
+            try:
+                crate_dir.relative_to(vendor_root)
+            except ValueError:
+                continue
+            feats = set(node.get("features", []))
+            if crate_dir in active_dirs:
+                active_dirs[crate_dir][2].update(feats)
+            else:
+                active_dirs[crate_dir] = (pkg["name"], pkg["version"], feats)
 
     unused_dirs = [d for d in all_vendor_dirs if d not in active_dirs]
 

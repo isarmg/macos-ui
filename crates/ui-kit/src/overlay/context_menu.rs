@@ -6,23 +6,24 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, BorrowAppContext, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, RenderOnce,
-    SharedString, Styled, Window, anchored, deferred, div, px,
+    AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, Point, RenderOnce, SharedString, Styled,
+    Window, anchored, deferred, div, point, px,
 };
 use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
 
-use super::layer_stack::OverlayStack;
+use super::layer_stack::{OverlayGuard, OverlayStack};
 use super::menu::{MenuEntry, MenuList};
 use crate::surface::l2_elevated_panel;
 
 type MenuBuilder = Rc<dyn Fn(&mut Window, &mut App) -> Vec<MenuEntry>>;
 type CloseCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct ContextMenuState {
     position: Option<Point<Pixels>>,
     previous_focus: Option<FocusHandle>,
+    overlay_guard: Option<OverlayGuard>,
 }
 
 /// Wraps every actionable leaf [`MenuEntry::Item`] so activating it also invokes `on_close`,
@@ -117,13 +118,10 @@ impl RenderOnce for ContextMenu {
 
         let close_fn: CloseCallback = {
             let st = state.clone();
-            let lid = layer_id.clone();
             Rc::new(move |window, cx| {
-                if cx.try_global::<OverlayStack>().is_some() {
-                    cx.update_global::<OverlayStack, _>(|stack, _| stack.remove(&lid));
-                }
                 let prev_focus = st.update(cx, |s, cx| {
                     s.position = None;
+                    s.overlay_guard = None;
                     cx.notify();
                     s.previous_focus.take()
                 });
@@ -144,13 +142,12 @@ impl RenderOnce for ContextMenu {
                 cx.stop_propagation();
                 let pos = ev.position;
                 let prev_focus = window.focused(cx);
-                if cx.try_global::<OverlayStack>().is_some() {
-                    cx.update_global::<OverlayStack, _>(|stack, _| {
-                        stack.push(open_layer_id.clone())
-                    });
-                }
+                let guard = cx
+                    .try_global::<OverlayStack>()
+                    .map(|stack| stack.acquire(open_layer_id.clone()));
                 open_state.update(cx, |s, cx| {
                     s.position = Some(pos);
+                    s.overlay_guard = guard;
                     if s.previous_focus.is_none() {
                         s.previous_focus = prev_focus;
                     }
@@ -177,10 +174,22 @@ impl RenderOnce for ContextMenu {
             let surface_panel = l2_elevated_panel(&menu_tokens, grid, tokens.radius.menu, menu);
 
             let close_esc = close_fn.clone();
+            let close_cancel = close_fn.clone();
             let esc_layer_id = layer_id.clone();
+            let cancel_layer_id = layer_id;
             let menu_el = div()
                 .id(ElementId::Name(format!("{}-ctx-wrap", self.id).into()))
+                .key_context("PopoverContent")
                 .track_focus(&focus_handle)
+                .on_action(move |_: &gpui_base::actions::Cancel, window, cx| {
+                    let topmost = cx
+                        .try_global::<OverlayStack>()
+                        .is_none_or(|s| s.is_topmost(&cancel_layer_id));
+                    if topmost {
+                        cx.stop_propagation();
+                        close_cancel(window, cx);
+                    }
+                })
                 .on_key_down(move |ev: &KeyDownEvent, window, cx| {
                     if ev.keystroke.key.as_str() == "escape" {
                         let topmost = cx
@@ -198,24 +207,32 @@ impl RenderOnce for ContextMenu {
                 .child(surface_panel);
 
             let close_outside = close_fn;
+            let viewport = window.viewport_size();
+            // Place backdrop strictly below `gpui_base::popup::POPUP_PRIORITY` (100) within
+            // the active dialog/root layer so nested submenus (`layer_priority(100)`) paint above it.
+            let overlay_priority = gpui_base::layer_priority(90);
             let overlay = deferred(
-                div()
-                    .id(ElementId::Name(format!("{}-ctx-layer", self.id).into()))
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .on_any_mouse_down(move |_, window, cx| {
-                        cx.stop_propagation();
-                        close_outside(window, cx);
-                    })
+                anchored()
+                    .position(point(px(0.0), px(0.0)))
                     .child(
-                        anchored()
-                            .position(pos)
-                            .snap_to_window_with_margin(px(8.0))
-                            .child(menu_el),
+                        div()
+                            .id(ElementId::Name(format!("{}-ctx-layer", self.id).into()))
+                            .w(viewport.width)
+                            .h(viewport.height)
+                            .occlude()
+                            .on_any_mouse_down(move |_, window, cx| {
+                                cx.stop_propagation();
+                                close_outside(window, cx);
+                            })
+                            .child(
+                                anchored()
+                                    .position(pos)
+                                    .snap_to_window_with_margin(px(8.0))
+                                    .child(menu_el),
+                            ),
                     ),
             )
-            .with_priority(1120);
+            .with_priority(overlay_priority);
 
             root = root.child(overlay);
         }

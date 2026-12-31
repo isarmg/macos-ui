@@ -14,7 +14,7 @@
 mod app;
 mod capsule_audit;
 
-use gpui::{AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
+use gpui::{AppContext, Bounds, WindowBounds, WindowDecorations, WindowOptions, px, size};
 use ui_platform::PlatformContext;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_fonts.rs"));
@@ -38,7 +38,10 @@ fn main() {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(platform.titlebar_options(Some("macOS 27 Component Gallery"))),
             window_min_size: Some(size(px(860.0), px(560.0))),
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: platform.preferred_window_background(),
+            window_decorations: platform
+                .supports_client_rounded_frame()
+                .then_some(WindowDecorations::Client),
             ..Default::default()
         };
 

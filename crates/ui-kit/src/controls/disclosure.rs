@@ -100,7 +100,7 @@ impl RenderOnce for DisclosureButton {
             .when(!has_label, |s| s.w(height).flex_shrink_0())
             .when(has_label, |s| s.px(px(10.0)))
             .rounded(radius)
-            .shadow(tokens.glass.platter_shadow.clone())
+            .when(!disabled, |s| s.shadow(tokens.glass.platter_shadow.clone()))
             .flex()
             .flex_row()
             .items_center()

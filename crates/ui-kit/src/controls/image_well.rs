@@ -251,6 +251,7 @@ impl RenderOnce for ImageWell {
                         .justify_center()
                         .cursor_pointer()
                         .hover(|s| s)
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(move |_, window, cx| {
                             cx.stop_propagation();
                             on_clear(window, cx);

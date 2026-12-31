@@ -41,8 +41,9 @@ pub const CAPSULE_FONT_SIZE_RATIO: f32 = 0.50;
 pub const CAPSULE_END_PADDING_RATIO: f32 = 0.36;
 
 /// Explicit caller-owned logical height. There is no standard-size enum,
-/// no theme default, and no implicit Dynamic Type adjustment. Integer
-/// height + integer 3:5 font size require a positive multiple of five.
+/// no theme default, and no implicit Dynamic Type adjustment. Valid logical
+/// heights are positive multiples of five (pairing with `0.50 × H` nominal font size
+/// and a strict `≤ 2/3 × H` rendered font height cap).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ControlHeight(u32);
 

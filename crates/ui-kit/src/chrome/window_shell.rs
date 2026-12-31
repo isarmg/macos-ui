@@ -3,13 +3,61 @@
 //! with progressive top scroll-edge softening.
 
 use gpui::{
-    AnyElement, App, AppContext, IntoElement, ParentElement, Pixels, RenderOnce, Styled, Window,
-    div, prelude::FluentBuilder, px,
+    AnyElement, App, AppContext, BorrowAppContext, Div, Hsla, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, Pixels, RenderOnce, Styled, Window, WindowControlArea, div,
+    prelude::FluentBuilder, px, rgba,
 };
 use ui_platform::PlatformContext;
-use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
+use ui_theme::{ActiveThemeExt, PhysicalPixelGrid, ThemeState, ThemeTokens};
 
 use crate::surface::{ScrollEdgeStyle, continuous_layer, l0_backdrop, scroll_edge_overlay_styled};
+
+/// Full-height native titlebar drag spacer that also toggles maximize on left double-click.
+pub fn drag_spacer() -> Div {
+    div()
+        .h_full()
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, |event, window, cx| {
+            if event.click_count == 2 {
+                PlatformContext::global(cx).toggle_maximize(window);
+                cx.stop_propagation();
+            }
+        })
+}
+
+/// Returns `radius` when the host platform draws client-side G⁴ rounded frames and the window
+/// is neither maximized nor fullscreen; returns `0px` otherwise.
+pub fn effective_window_outer_radius(window: &Window, radius: Pixels, cx: &App) -> Pixels {
+    if PlatformContext::global(cx).supports_client_rounded_frame()
+        && !window.is_maximized()
+        && !window.is_fullscreen()
+    {
+        radius
+    } else {
+        px(0.0)
+    }
+}
+
+/// Synchronizes the OS-specific transparent frameless window chrome with the active `ThemeState`.
+pub fn sync_window_custom_frame(window: &mut Window, cx: &mut App) {
+    let is_dark = cx.theme_tokens().mode.is_dark();
+    let is_active = cx.theme_tokens().activity.is_active();
+    PlatformContext::global(cx).apply_transparent_custom_frame(window, is_dark, is_active);
+    cx.update_global::<ThemeState, _>(|theme, cx| {
+        theme.set_backdrop_translucent(false, cx);
+    });
+}
+
+/// Calibrated single-physical-pixel outer window contour hairline for frameless G⁴ windows.
+pub fn outer_window_border_stroke(tokens: &ThemeTokens, hairline: Pixels) -> (Hsla, Pixels) {
+    let color = match (tokens.mode.is_dark(), tokens.activity.is_active()) {
+        (false, true) => Hsla::from(rgba(0x00000020)),
+        (false, false) => Hsla::from(rgba(0x00000016)),
+        (true, true) => Hsla::from(rgba(0xFFFFFF1C)),
+        (true, false) => Hsla::from(rgba(0xFFFFFF12)),
+    };
+    (color, hairline)
+}
 
 /// Reusable frameless Hardware G⁴ (`26pt` unmaximized / `0pt` maximized) outer window frame
 /// with clipped interior surface and single crisp physical-pixel outer hairline.
@@ -60,10 +108,10 @@ impl RenderOnce for MacWindowFrame {
         let hairline = grid.hairline();
         let platform = PlatformContext::global(cx);
         let fonts = platform.font_stack();
-        let radius = if self.maximized || window.is_maximized() || window.is_fullscreen() {
+        let radius = if self.maximized {
             px(0.0)
         } else {
-            self.outer_radius
+            effective_window_outer_radius(window, self.outer_radius, cx)
         };
         let outer_spec = tokens.corner(radius);
         let mut frame = div()
@@ -129,13 +177,16 @@ pub fn open_mac_window<V: gpui::Render + 'static>(
     build: impl FnOnce(&mut Window, &mut gpui::Context<V>) -> V + 'static,
 ) -> gpui::Task<gpui::Result<gpui::WindowHandle<gpui_base::Root>>> {
     let bounds = gpui::Bounds::centered(None, gpui::size(config.width, config.height), cx);
-    let titlebar = PlatformContext::global(cx).titlebar_options(Some(config.title.as_ref()));
+    let platform = PlatformContext::global(cx);
+    let titlebar = platform.titlebar_options(Some(config.title.as_ref()));
     let options = gpui::WindowOptions {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         window_min_size: Some(gpui::size(config.min_width, config.min_height)),
-        window_background: gpui::WindowBackgroundAppearance::Transparent,
+        window_background: platform.preferred_window_background(),
         titlebar: Some(titlebar),
-        window_decorations: Some(gpui::WindowDecorations::Client),
+        window_decorations: platform
+            .supports_client_rounded_frame()
+            .then_some(gpui::WindowDecorations::Client),
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {

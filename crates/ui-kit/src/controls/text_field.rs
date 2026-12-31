@@ -141,22 +141,8 @@ impl RenderOnce for TextField {
         let clear_focus = self.state.read(cx).focus_handle(cx);
         let clear_slot = metrics.icon_size;
 
-        let has_error = self.error.is_some();
-        let border_color = if has_error {
-            tokens.control.destructive
-        } else if is_focused {
-            tokens.control.input_border_focus
-        } else {
-            tokens.control.input_border
-        };
-
-        let fill_color = if self.disabled {
-            tokens.control.input_bg_disabled
-        } else if tokens.mode.is_dark() && is_focused {
-            gpui::Hsla::from(gpui::rgba(0xFFFFFF18))
-        } else {
-            tokens.control.input_bg
-        };
+        let (fill_color, border_color) =
+            super::input_frame_colors(&tokens, self.disabled, is_focused, self.error.is_some());
 
         let icon_color = if self.disabled {
             tokens.text.disabled
@@ -379,31 +365,23 @@ impl RenderOnce for SecureField {
         let revealed_state = window.use_keyed_state(
             ElementId::Name(format!("{}-revealed", self.id).into()),
             cx,
-            |_, _| false,
+            |_, _| (false, Option::<bool>::None),
         );
-        let revealed = *revealed_state.read(cx);
+        let (revealed, last_applied_mask) = *revealed_state.read(cx);
         let should_mask = !revealed;
-        // Synchronize gpui-base InputState masking deterministically every frame.
-        self.state.update(cx, |input, cx| {
-            input.set_masked(should_mask, window, cx);
-        });
+        // Synchronize gpui-base InputState masking only when changed to avoid infinite repaint loops.
+        if last_applied_mask != Some(should_mask) {
+            self.state.update(cx, |input, cx| {
+                input.set_masked(should_mask, window, cx);
+            });
+            revealed_state.update(cx, |slot, _| {
+                slot.1 = Some(should_mask);
+            });
+        }
 
         let is_focused = super::sync_input_focus(&self.state, self.disabled, window, cx);
-        let has_error = self.error.is_some();
-        let border_color = if has_error {
-            tokens.control.destructive
-        } else if is_focused {
-            tokens.control.input_border_focus
-        } else {
-            tokens.control.input_border
-        };
-        let fill_color = if self.disabled {
-            tokens.control.input_bg_disabled
-        } else if tokens.mode.is_dark() && is_focused {
-            gpui::Hsla::from(gpui::rgba(0xFFFFFF18))
-        } else {
-            tokens.control.input_bg
-        };
+        let (fill_color, border_color) =
+            super::input_frame_colors(&tokens, self.disabled, is_focused, self.error.is_some());
         let icon_color = if self.disabled {
             tokens.text.disabled
         } else {
@@ -472,8 +450,7 @@ impl RenderOnce for SecureField {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .cursor_pointer()
-                    .hover(|s| s)
+                    .when(!self.disabled, |el| el.cursor_pointer().hover(|s| s))
                     .child(interactive_continuous_layer(
                         ContinuousCornerSpec::circle(eye_d),
                         gpui::transparent_black(),
@@ -484,9 +461,10 @@ impl RenderOnce for SecureField {
                     ))
                     .on_click(move |_, window, cx| {
                         let next_revealed = rev_for_toggle.update(cx, |r, cx| {
-                            *r = !*r;
+                            r.0 = !r.0;
+                            r.1 = Some(!r.0);
                             cx.notify();
-                            *r
+                            r.0
                         });
                         state_for_toggle.update(cx, |s, cx| {
                             s.set_masked(!next_revealed, window, cx);
@@ -501,7 +479,7 @@ impl RenderOnce for SecureField {
                                 IconName::Eye
                             })
                             .size(metrics.icon_size)
-                            .color(tokens.text.secondary),
+                            .color(icon_color),
                         ),
                     )
             });
@@ -594,21 +572,8 @@ impl RenderOnce for TextArea {
         let radius = tokens.radius.card;
         let corner_spec = tokens.corner(radius);
         let is_focused = super::sync_input_focus(&self.state, self.disabled, window, cx);
-        let has_error = self.error.is_some();
-        let border_color = if has_error {
-            tokens.control.destructive
-        } else if is_focused {
-            tokens.control.input_border_focus
-        } else {
-            tokens.control.input_border
-        };
-        let fill_color = if self.disabled {
-            tokens.control.input_bg_disabled
-        } else if tokens.mode.is_dark() && is_focused {
-            gpui::Hsla::from(gpui::rgba(0xFFFFFF18))
-        } else {
-            tokens.control.input_bg
-        };
+        let (fill_color, border_color) =
+            super::input_frame_colors(&tokens, self.disabled, is_focused, self.error.is_some());
 
         let mut frame = InputBase::new(self.id)
             .semantic_owner(self.state.entity_id())

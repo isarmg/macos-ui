@@ -9,14 +9,19 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, BorrowAppContext, ElementId, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, Window, deferred, div, prelude::FluentBuilder, px,
+    App, ElementId, Entity, FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, RenderOnce, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point,
+    prelude::FluentBuilder, px,
 };
-use gpui_base::{Input, input::InputState};
+use gpui_base::{
+    Input,
+    input::{InputState, MoveDown, MoveUp},
+};
 use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
 
-use super::layer_stack::OverlayStack;
+use super::layer_stack::{OverlayGuard, OverlayStack};
+use crate::chrome::OverlayScrollbar;
 use crate::controls::{Icon, IconName};
 use crate::surface::{continuous_layer, interactive_continuous_layer, l2_elevated_panel};
 
@@ -118,10 +123,11 @@ pub(crate) fn step_palette_index(current: usize, count: usize, key: &str) -> Opt
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct PaletteLifecycle {
     was_open: bool,
     previous_focus: Option<FocusHandle>,
+    overlay_guard: Option<OverlayGuard>,
     last_query: String,
     selected: usize,
 }
@@ -184,24 +190,23 @@ impl RenderOnce for CommandPalette {
         let prev_open = life.read(cx).was_open;
         if self.open && !prev_open {
             let prev_focus = window.focused(cx);
-            if cx.try_global::<OverlayStack>().is_some() {
-                cx.update_global::<OverlayStack, _>(|stack, _| stack.push(layer_id.clone()));
-            }
+            let guard = cx
+                .try_global::<OverlayStack>()
+                .map(|stack| stack.acquire(layer_id.clone()));
             life.update(cx, |s, _| {
                 s.was_open = true;
                 s.previous_focus = prev_focus;
+                s.overlay_guard = guard;
                 s.selected = 0;
             });
             let input_fh = self.query_state.focus_handle(cx);
             window.focus(&input_fh, cx);
         } else if !self.open && prev_open {
-            if cx.try_global::<OverlayStack>().is_some() {
-                cx.update_global::<OverlayStack, _>(|stack, _| stack.remove(&layer_id));
-            }
             let restore = life.update(cx, |s, _| {
                 s.was_open = false;
                 s.selected = 0;
                 s.last_query.clear();
+                s.overlay_guard = None;
                 s.previous_focus.take()
             });
             if let Some(pf) = restore {
@@ -241,23 +246,40 @@ impl RenderOnce for CommandPalette {
             life.read(cx).selected.min(count - 1)
         };
 
+        let scroll_handle = window
+            .use_keyed_state(
+                ElementId::Name(format!("{}-cp-scroll-handle", self.id).into()),
+                cx,
+                |_, _| ScrollHandle::new(),
+            )
+            .read(cx)
+            .clone();
+
         let on_close_bg = self.on_close.clone();
         let on_close_key = self.on_close.clone();
         let life_key = life.clone();
+        let life_up = life.clone();
+        let life_down = life.clone();
         let filtered_key = filtered.clone();
         let query_for_key = self.query_state.clone();
         let esc_layer_id = layer_id;
 
         let row_spec = tokens.corner(px(9.0));
-        let mut results_col = div()
+        let mut results_scroll = div()
+            .id(ElementId::Name(format!("{}-cp-scroll", self.id).into()))
             .w_full()
+            .max_h(px(320.0))
+            .overflow_y_scroll()
+            .track_scroll(&scroll_handle)
             .p(px(6.0))
             .flex()
             .flex_col()
             .gap(px(2.0));
+        let mut row_child_indices: Vec<usize> = Vec::with_capacity(filtered.len());
+        let mut child_cursor = 0usize;
 
         if filtered.is_empty() {
-            results_col = results_col.child(
+            results_scroll = results_scroll.child(
                 div()
                     .w_full()
                     .py(px(28.0))
@@ -277,21 +299,25 @@ impl RenderOnce for CommandPalette {
         } else {
             let mut last_cat: Option<SharedString> = None;
             for (idx, item) in filtered.iter().enumerate() {
-                if item.category != last_cat
-                    && let Some(ref cat) = item.category
-                {
-                    results_col = results_col.child(
-                        div()
-                            .px(px(10.0))
-                            .pt(px(5.0))
-                            .pb(px(2.0))
-                            .text_size(tokens.typography.caption1)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(tokens.text.tertiary)
-                            .child(cat.clone()),
-                    );
+                if item.category != last_cat {
+                    if let Some(ref cat) = item.category {
+                        results_scroll = results_scroll.child(
+                            div()
+                                .px(px(10.0))
+                                .pt(px(5.0))
+                                .pb(px(2.0))
+                                .text_size(tokens.typography.caption1)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens.text.tertiary)
+                                .child(cat.clone()),
+                        );
+                        child_cursor += 1;
+                    }
                     last_cat = item.category.clone();
                 }
+
+                row_child_indices.push(child_cursor);
+                child_cursor += 1;
 
                 let is_sel = idx == active_idx;
                 let bg = if is_sel {
@@ -322,7 +348,7 @@ impl RenderOnce for CommandPalette {
                 let on_run = item.on_run.clone();
                 let on_cl = self.on_close.clone();
 
-                results_col = results_col.child(
+                results_scroll = results_scroll.child(
                     div()
                         .id(ElementId::Name(format!("{}-cmd-{}", self.id, item.id).into()))
                         .relative()
@@ -428,6 +454,13 @@ impl RenderOnce for CommandPalette {
             .unwrap_or_else(|| SharedString::from(tokens.locale.command_palette_placeholder));
         let show_placeholder = query_text.is_empty() && !is_composing;
 
+        let scroll_up = scroll_handle.clone();
+        let scroll_down = scroll_handle.clone();
+        let scroll_key = scroll_handle.clone();
+        let child_indices_up = row_child_indices.clone();
+        let child_indices_down = row_child_indices.clone();
+        let child_indices_key = row_child_indices;
+
         let panel_body = div()
             .id(ElementId::Name(format!("{}-cp-panel", self.id).into()))
             .track_focus(&panel_focus)
@@ -437,6 +470,31 @@ impl RenderOnce for CommandPalette {
             .flex_col()
             .on_any_mouse_down(|_, _, cx| {
                 cx.stop_propagation();
+            })
+            // Intercept Input's bound Up/Down actions before gpui_base::Input swallows them in single-line mode.
+            .capture_action(move |_: &MoveUp, _window, cx| {
+                if let Some(next) = step_palette_index(life_up.read(cx).selected, count, "up") {
+                    cx.stop_propagation();
+                    life_up.update(cx, |s, cx| {
+                        s.selected = next;
+                        cx.notify();
+                    });
+                    if let Some(&child_idx) = child_indices_up.get(next) {
+                        scroll_up.scroll_to_item(child_idx);
+                    }
+                }
+            })
+            .capture_action(move |_: &MoveDown, _window, cx| {
+                if let Some(next) = step_palette_index(life_down.read(cx).selected, count, "down") {
+                    cx.stop_propagation();
+                    life_down.update(cx, |s, cx| {
+                        s.selected = next;
+                        cx.notify();
+                    });
+                    if let Some(&child_idx) = child_indices_down.get(next) {
+                        scroll_down.scroll_to_item(child_idx);
+                    }
+                }
             })
             .on_key_down(move |ev: &KeyDownEvent, window, cx| {
                 let key = ev.keystroke.key.as_str();
@@ -459,6 +517,9 @@ impl RenderOnce for CommandPalette {
                                 s.selected = next;
                                 cx.notify();
                             });
+                            if let Some(&child_idx) = child_indices_key.get(next) {
+                                scroll_key.scroll_to_item(child_idx);
+                            }
                         }
                     }
                     "enter" => {
@@ -528,38 +589,46 @@ impl RenderOnce for CommandPalette {
             )
             .child(
                 div()
-                    .id(ElementId::Name(format!("{}-cp-scroll", self.id).into()))
+                    .relative()
                     .w_full()
                     .max_h(px(320.0))
-                    .overflow_y_scroll()
-                    .child(results_col),
+                    .child(results_scroll)
+                    .child(
+                        OverlayScrollbar::vertical(&scroll_handle)
+                            .id(ElementId::Name(format!("{}-cp-scrollbar", self.id).into())),
+                    ),
             );
         let panel = l2_elevated_panel(&tokens, grid, px(18.0), panel_body)
             .w_full()
             .max_w(px(540.0));
 
+        let viewport = window.viewport_size();
         deferred(
-            div()
-                .id(ElementId::Name(format!("{}-cp-scrim", self.id).into()))
-                .absolute()
-                .inset_0()
-                .occlude()
-                .bg(tokens.surface.modal_scrim)
-                .px(px(16.0))
-                .pt(px(88.0))
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_start()
-                .on_any_mouse_down(move |_, window, cx| {
-                    cx.stop_propagation();
-                    if let Some(ref cl) = on_close_bg {
-                        cl(window, cx);
-                    }
-                })
-                .child(panel),
+            anchored()
+                .position(point(px(0.0), px(0.0)))
+                .child(
+                    div()
+                        .id(ElementId::Name(format!("{}-cp-scrim", self.id).into()))
+                        .w(viewport.width)
+                        .h(viewport.height)
+                        .occlude()
+                        .bg(tokens.surface.modal_scrim)
+                        .px(px(16.0))
+                        .pt(px(88.0))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_start()
+                        .on_any_mouse_down(move |_, window, cx| {
+                            cx.stop_propagation();
+                            if let Some(ref cl) = on_close_bg {
+                                cl(window, cx);
+                            }
+                        })
+                        .child(panel),
+                ),
         )
-        .with_priority(1200)
+        .with_priority(5000)
         .into_any_element()
     }
 }

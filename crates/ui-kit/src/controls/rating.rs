@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder, RenderOnce,
-    Styled, Window, canvas, div, point, px,
+    Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
 use ui_theme::ActiveThemeExt;
 
@@ -59,16 +59,21 @@ impl RenderOnce for RatingControl {
                 let star_id = ElementId::Name(format!("{}-star-{}", self.id, star).into());
                 let focus_tokens = tokens.clone();
 
+                let interactive = cb.is_some();
                 let mut btn = gpui_base::Button::new(star_id)
+                    .focusable(interactive)
+                    .disabled(!interactive)
                     .accessibility_label(format!("{star} of {} stars", self.max))
                     .w(px(15.0))
                     .h(px(15.0))
                     .rounded(px(4.0))
-                    .cursor_pointer()
+                    .when(interactive, |b| b.cursor_pointer())
                     .flex()
                     .items_center()
                     .justify_center()
-                    .focus_visible(move |s| apply_focus_ring(s, &focus_tokens))
+                    .when(interactive, |b| {
+                        b.focus_visible(move |s| apply_focus_ring(s, &focus_tokens))
+                    })
                     .child(
                         canvas(
                             |_, _, _| (),

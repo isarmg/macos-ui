@@ -122,7 +122,7 @@ fn display_key_label(key: &str) -> String {
         "escape" | "esc" => "Esc".into(),
         "enter" | "return" => "↵".into(),
         "backspace" | "delete" => "⌫".into(),
-        "space" => "Space".into(),
+        "space" | " " => "Space".into(),
         other if other.len() == 1 => other.to_ascii_uppercase(),
         other => {
             let mut chars = other.chars();

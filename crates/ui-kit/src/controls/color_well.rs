@@ -116,7 +116,6 @@ impl RenderOnce for ColorWheel {
             cx,
             |_, _| false,
         );
-        let is_dragging = *dragging.read(cx);
         let drag_down = dragging.clone();
         let drag_move = dragging.clone();
         let drag_up = dragging;
@@ -169,31 +168,9 @@ impl RenderOnce for ColorWheel {
                         }
 
                         // Crisp 1px circular containment rim
-                        let mut rim = PathBuilder::stroke(hairline);
-                        let k = r_max * 0.552_284_8;
-                        rim.move_to(point(px(cx_p), px(cy_p - r_max)));
-                        rim.cubic_bezier_to(
-                            point(px(cx_p + r_max), px(cy_p)),
-                            point(px(cx_p + k), px(cy_p - r_max)),
-                            point(px(cx_p + r_max), px(cy_p - k)),
-                        );
-                        rim.cubic_bezier_to(
-                            point(px(cx_p), px(cy_p + r_max)),
-                            point(px(cx_p + r_max), px(cy_p + k)),
-                            point(px(cx_p + k), px(cy_p + r_max)),
-                        );
-                        rim.cubic_bezier_to(
-                            point(px(cx_p - r_max), px(cy_p)),
-                            point(px(cx_p - k), px(cy_p + r_max)),
-                            point(px(cx_p - r_max), px(cy_p + k)),
-                        );
-                        rim.cubic_bezier_to(
-                            point(px(cx_p), px(cy_p - r_max)),
-                            point(px(cx_p - r_max), px(cy_p - k)),
-                            point(px(cx_p - k), px(cy_p - r_max)),
-                        );
-                        rim.close();
-                        if let Ok(path) = rim.build() {
+                        if let Some(path) =
+                            crate::surface::build_circle_path(cx_p, cy_p, r_max, Some(hairline))
+                        {
                             window.paint_path(path, rim_color);
                         }
 
@@ -203,68 +180,20 @@ impl RenderOnce for ColorWheel {
                         let sx = cx_p + sel_r * sel_angle.cos();
                         let sy = cy_p + sel_r * sel_angle.sin();
                         let ret_r = 5.5_f32;
-                        let rk = ret_r * 0.552_284_8;
-                        let mut fill_ret = PathBuilder::fill();
-                        fill_ret.move_to(point(px(sx), px(sy - ret_r)));
-                        fill_ret.cubic_bezier_to(
-                            point(px(sx + ret_r), px(sy)),
-                            point(px(sx + rk), px(sy - ret_r)),
-                            point(px(sx + ret_r), px(sy - rk)),
-                        );
-                        fill_ret.cubic_bezier_to(
-                            point(px(sx), px(sy + ret_r)),
-                            point(px(sx + ret_r), px(sy + rk)),
-                            point(px(sx + rk), px(sy + ret_r)),
-                        );
-                        fill_ret.cubic_bezier_to(
-                            point(px(sx - ret_r), px(sy)),
-                            point(px(sx - rk), px(sy + ret_r)),
-                            point(px(sx - ret_r), px(sy + rk)),
-                        );
-                        fill_ret.cubic_bezier_to(
-                            point(px(sx), px(sy - ret_r)),
-                            point(px(sx - ret_r), px(sy - rk)),
-                            point(px(sx - rk), px(sy - ret_r)),
-                        );
-                        fill_ret.close();
-                        if let Ok(path) = fill_ret.build() {
+                        if let Some(path) = crate::surface::build_circle_path(sx, sy, ret_r, None) {
                             window.paint_path(path, color);
                         }
-                        let mut ring_ret = PathBuilder::stroke(px(2.0));
-                        ring_ret.move_to(point(px(sx), px(sy - ret_r)));
-                        ring_ret.cubic_bezier_to(
-                            point(px(sx + ret_r), px(sy)),
-                            point(px(sx + rk), px(sy - ret_r)),
-                            point(px(sx + ret_r), px(sy - rk)),
-                        );
-                        ring_ret.cubic_bezier_to(
-                            point(px(sx), px(sy + ret_r)),
-                            point(px(sx + ret_r), px(sy + rk)),
-                            point(px(sx + rk), px(sy + ret_r)),
-                        );
-                        ring_ret.cubic_bezier_to(
-                            point(px(sx - ret_r), px(sy)),
-                            point(px(sx - rk), px(sy + ret_r)),
-                            point(px(sx - ret_r), px(sy + rk)),
-                        );
-                        ring_ret.cubic_bezier_to(
-                            point(px(sx), px(sy - ret_r)),
-                            point(px(sx - ret_r), px(sy - rk)),
-                            point(px(sx - rk), px(sy - ret_r)),
-                        );
-                        ring_ret.close();
-                        if let Ok(path) = ring_ret.build() {
+                        if let Some(path) =
+                            crate::surface::build_circle_path(sx, sy, ret_r, Some(px(2.0)))
+                        {
                             window.paint_path(path, gpui::white());
                         }
 
-                        if !is_dragging {
-                            return;
-                        }
                         let dm = drag_move.clone();
                         let cb = cb_move.clone();
                         window.on_mouse_event(
                             move |event: &MouseMoveEvent, phase, window, cx| {
-                                if phase != DispatchPhase::Bubble || !*dm.read(cx) {
+                                if phase != DispatchPhase::Capture || !*dm.read(cx) {
                                     return;
                                 }
                                 if event.pressed_button != Some(MouseButton::Left) {
@@ -284,7 +213,7 @@ impl RenderOnce for ColorWheel {
                         );
                         let du = drag_up.clone();
                         window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                            if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
+                            if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
                                 return;
                             }
                             let changed = du.update(cx, |d, cx| {
@@ -418,15 +347,9 @@ impl RenderOnce for ColorWell {
         );
 
         let top = tokens.glass.platter_bg;
-        let bot = Hsla {
-            a: (top.a * 0.90).max(0.20),
-            ..top
-        };
+        let bot = top;
         let hov_top = tokens.glass.platter_hover_bg;
-        let hov_bot = Hsla {
-            a: (hov_top.a * 0.92).max(0.25),
-            ..hov_top
-        };
+        let hov_bot = hov_top;
 
         let trigger_id = ElementId::Name(format!("{}-trigger", self.id).into());
         let focus_tokens = tokens.clone();
@@ -460,7 +383,7 @@ impl RenderOnce for ColorWell {
         let pop_id = self.id.clone();
 
         Popover::new(self.id)
-            .anchor(PopoverAnchor::BottomLeft)
+            .anchor(PopoverAnchor::TopLeft)
             .arrow(true)
             .trigger_with(move |is_open, _window, _cx| {
                 let (bg_layer, label_opt, label_fg) = if is_open {

@@ -54,6 +54,12 @@ impl PlatformAdapter for FontStackOverrideAdapter {
     fn titlebar_insets(&self, is_maximized: bool, is_fullscreen: bool) -> TitlebarInsets {
         self.inner.titlebar_insets(is_maximized, is_fullscreen)
     }
+    fn preferred_window_background(&self) -> gpui::WindowBackgroundAppearance {
+        self.inner.preferred_window_background()
+    }
+    fn supports_client_rounded_frame(&self) -> bool {
+        self.inner.supports_client_rounded_frame()
+    }
     fn apply_window_material(
         &self,
         window: &mut gpui::Window,
@@ -102,6 +108,7 @@ impl PlatformAdapter for FontStackOverrideAdapter {
 /// GPUI global wrapper storing the active [`PlatformAdapter`].
 #[derive(Clone)]
 pub struct PlatformContext {
+    base_adapter: Arc<dyn PlatformAdapter>,
     adapter: Arc<dyn PlatformAdapter>,
 }
 
@@ -109,7 +116,10 @@ impl Global for PlatformContext {}
 
 impl PlatformContext {
     pub fn new(adapter: Arc<dyn PlatformAdapter>) -> Self {
-        Self { adapter }
+        Self {
+            base_adapter: adapter.clone(),
+            adapter,
+        }
     }
 
     pub fn install_default(cx: &mut App) {
@@ -121,12 +131,20 @@ impl PlatformContext {
     /// Switches the global [`PlatformContext`] font stack to [`FontStack::apple_unified`]
     /// (`SF Pro Text` / `SF Pro Display` / `PingFang SC` / `SF Mono`) after Apple fonts have
     /// been registered via embedded bytes or local disk discovery.
+    /// Repeated calls remain idempotent and never nest wrappers.
     pub fn use_apple_font_stack(cx: &mut App) {
-        let current = Self::global(cx);
-        cx.set_global(Self::new(Arc::new(FontStackOverrideAdapter {
-            inner: current,
+        let base = cx
+            .try_global::<Self>()
+            .map(|ctx| ctx.base_adapter.clone())
+            .unwrap_or_else(current_platform);
+        let wrapped: Arc<dyn PlatformAdapter> = Arc::new(FontStackOverrideAdapter {
+            inner: base.clone(),
             font_stack: FontStack::apple_unified(),
-        })));
+        });
+        cx.set_global(Self {
+            base_adapter: base,
+            adapter: wrapped,
+        });
     }
 
     pub fn global(cx: &App) -> Arc<dyn PlatformAdapter> {

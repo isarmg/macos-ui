@@ -79,7 +79,7 @@ pub fn tokenize_code_line(line: &str) -> Vec<(TokenKind, String)> {
                 while k < n && (chars[k].is_ascii_alphanumeric() || chars[k] == '_') {
                     k += 1;
                 }
-                if k < n && chars[k] != '\'' {
+                if k == n || chars[k] != '\'' {
                     out.push((TokenKind::TypeName, chars[i..k].iter().collect()));
                     i = k;
                     continue;
@@ -330,14 +330,18 @@ impl RenderOnce for CodeBlock {
             .flex_col()
             .gap(px(1.0));
 
+        let line_count = self.code.lines().count().max(1);
+        let digits = line_count.to_string().len().max(2);
+        let gutter_w = px((digits as f32) * 7.5 + 12.0);
         for (idx, line) in self.code.lines().enumerate() {
             let mut row = div().w_full().flex().flex_row().items_baseline();
             if self.show_line_numbers {
                 row = row.child(
                     div()
-                        .w(px(26.0))
+                        .w(gutter_w)
                         .pr(px(10.0))
                         .flex_shrink_0()
+                        .whitespace_nowrap()
                         .text_right()
                         .text_color(tokens.text.disabled)
                         .child(format!("{}", idx + 1)),

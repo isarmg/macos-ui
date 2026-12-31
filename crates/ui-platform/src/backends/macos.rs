@@ -1,10 +1,11 @@
-//! macOS platform backend (Phase 2 ready).
+//! macOS platform backend (Apple Silicon `aarch64-apple-darwin` & universal).
 //!
-//! Provides leading traffic-light safe insets, `Cmd` logical modifier mapping,
-//! native top menu bar registration via `cx.set_menus`, Vibrancy backdrop mapping,
-//! and SF Pro + PingFang SC font fallback stack.
+//! Uses the same self-drawn pure Hardware G⁴ (`26pt`) transparent frameless window contour and
+//! pixel-exact GPU vector `TrafficLights` as Windows 11 and Linux Wayland (hiding native
+//! `NSWindow` standard window buttons and background shadow via AppKit), paired with `Cmd`
+//! logical shortcut mapping and native macOS top menu bar registration via `cx.set_menus`.
 
-use gpui::{App, Menu, MenuItem, TitlebarOptions, Window, WindowBackgroundAppearance, point, px};
+use gpui::{App, Menu, MenuItem, TitlebarOptions, Window, WindowBackgroundAppearance, px};
 
 use crate::keymap::{LogicalShortcut, format_macos_style_display, format_macos_style_keystroke};
 use crate::menu::{AppMenuModel, MenuCommand, MenuHostMode, MenuNode};
@@ -22,26 +23,56 @@ impl PlatformAdapter for MacosBackend {
     }
 
     fn display_name(&self) -> &'static str {
-        "macOS (Vibrancy + Native Chrome)"
+        #[cfg(target_arch = "aarch64")]
+        {
+            "macOS Apple Silicon (Self-Drawn G⁴)"
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            "macOS (Self-Drawn G⁴)"
+        }
     }
 
     fn titlebar_options(&self, title: Option<&str>) -> TitlebarOptions {
         TitlebarOptions {
             title: title.map(|t| t.to_string().into()),
             appears_transparent: true,
-            // Visually centered inside a 36px unified macOS toolbar/titlebar.
-            traffic_light_position: Some(point(px(12.0), px(11.0))),
+            traffic_light_position: None,
         }
     }
 
-    fn titlebar_insets(&self, _is_maximized: bool, is_fullscreen: bool) -> TitlebarInsets {
+    fn titlebar_insets(&self, is_maximized: bool, _is_fullscreen: bool) -> TitlebarInsets {
         TitlebarInsets {
-            height: px(36.0),
-            // In macOS native fullscreen, traffic lights auto-hide into the top menu bar.
-            leading: if is_fullscreen { px(12.0) } else { px(78.0) },
+            height: if is_maximized { px(34.0) } else { px(36.0) },
+            leading: px(10.0),
             trailing: px(12.0),
-            placement: WindowControlsPlacement::LeadingNative,
-            render_custom_window_controls: false,
+            placement: WindowControlsPlacement::LeadingCustom,
+            render_custom_window_controls: true,
+        }
+    }
+
+    fn preferred_window_background(&self) -> WindowBackgroundAppearance {
+        WindowBackgroundAppearance::Transparent
+    }
+
+    fn supports_client_rounded_frame(&self) -> bool {
+        true
+    }
+
+    fn apply_transparent_custom_frame(
+        &self,
+        window: &mut Window,
+        _is_dark: bool,
+        _is_active: bool,
+    ) -> bool {
+        window.set_background_appearance(WindowBackgroundAppearance::Transparent);
+        #[cfg(target_os = "macos")]
+        {
+            configure_macos_frameless_window(window)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            true
         }
     }
 
@@ -108,6 +139,46 @@ impl PlatformAdapter for MacosBackend {
 
     fn prefers_reduced_motion(&self) -> bool {
         false
+    }
+}
+
+/// Configures the underlying AppKit `NSWindow` for self-drawn Hardware G⁴ frameless rendering:
+/// hides native traffic lights (`Close`/`Miniaturize`/`Zoom`) and native opaque backing/shadow
+/// so our GPU vector G⁴ silhouette and `TrafficLights` render cleanly with zero overlap.
+#[cfg(target_os = "macos")]
+fn configure_macos_frameless_window(window: &Window) -> bool {
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{class, msg_send};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return false;
+    };
+    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+        return false;
+    };
+    let ns_view = appkit.ns_view.as_ptr().cast::<AnyObject>();
+    if ns_view.is_null() {
+        return false;
+    }
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![ns_view, window];
+        if ns_window.is_null() {
+            return false;
+        }
+        // Hide native Close (0), Miniaturize (1), and Zoom (2) standard window buttons.
+        for button_kind in 0usize..=2usize {
+            let btn: *mut AnyObject = msg_send![ns_window, standardWindowButton: button_kind];
+            if !btn.is_null() {
+                let _: () = msg_send![btn, setHidden: Bool::YES];
+            }
+        }
+        let clear_color: *mut AnyObject = msg_send![class!(NSColor), clearColor];
+        let _: () = msg_send![ns_window, setOpaque: Bool::NO];
+        let _: () = msg_send![ns_window, setBackgroundColor: clear_color];
+        let _: () = msg_send![ns_window, setHasShadow: Bool::NO];
+        let _: () = msg_send![ns_window, setTitlebarAppearsTransparent: Bool::YES];
+        true
     }
 }
 

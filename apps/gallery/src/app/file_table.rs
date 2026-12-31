@@ -3,6 +3,7 @@ use ui_kit::{FinderTagColor, TableRow};
 #[derive(Clone, Copy)]
 pub(super) struct FileRow {
     pub name: &'static str,
+    pub synced: bool,
     time: &'static str,
     tenths_kb: u16,
     tag: FinderTagColor,
@@ -22,30 +23,35 @@ impl FileRow {
 const FILES: [FileRow; 5] = [
     FileRow {
         name: "continuous_corner.rs",
+        synced: true,
         time: "22:36",
         tenths_kb: 158,
         tag: FinderTagColor::Orange,
     },
     FileRow {
         name: "palette.rs",
+        synced: false,
         time: "23:14",
         tenths_kb: 142,
         tag: FinderTagColor::Purple,
     },
     FileRow {
         name: "popup_button.rs",
+        synced: true,
         time: "00:05",
         tenths_kb: 68,
         tag: FinderTagColor::Blue,
     },
     FileRow {
         name: "traffic_lights.rs",
+        synced: false,
         time: "23:01",
         tenths_kb: 64,
         tag: FinderTagColor::Red,
     },
     FileRow {
         name: "windows.rs",
+        synced: true,
         time: "22:18",
         tenths_kb: 71,
         tag: FinderTagColor::Green,
@@ -78,8 +84,8 @@ impl FileTable {
         let mut rows = FILES;
         rows.sort_by(|a, b| {
             let order = match self.column {
-                // All demo timestamps are from today and zero-padded.
-                1 => a.time.cmp(b.time),
+                // Sort by sync status ("已同步" first, then "草稿"), breaking ties by name.
+                1 => b.synced.cmp(&a.synced).then_with(|| a.name.cmp(b.name)),
                 2 => a.tenths_kb.cmp(&b.tenths_kb),
                 _ => a.name.cmp(b.name),
             };
@@ -104,8 +110,8 @@ mod tests {
         assert_eq!(table.sorted_rows()[0].name, "windows.rs");
         assert_eq!(table.sorted_rows()[3].name, table.selected);
         table.sort_by(1);
-        assert_eq!(table.sorted_rows()[0].time, "00:05");
-        assert_eq!(table.sorted_rows()[4].name, table.selected);
+        assert!(table.sorted_rows()[0].synced);
+        assert!(!table.sorted_rows()[4].synced);
         table.sort_by(2);
         assert_eq!(
             table.sorted_rows().map(|r| r.tenths_kb),

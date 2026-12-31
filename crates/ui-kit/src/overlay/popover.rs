@@ -87,7 +87,7 @@ impl Popover {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            anchor: Anchor::BottomLeft,
+            anchor: Anchor::TopLeft,
             offset: px(6.0),
             boundary: None,
             viewport_margin: px(10.0),

@@ -137,6 +137,31 @@ fn sync_input_focus<M: gpui_base::input::InputModeKind + 'static>(
     focused && !disabled
 }
 
+/// Resolves the canonical `(fill_color, border_color)` pair for text/numeric/search input frames
+/// across Light and Dark modes (keeping Dark-mode focused fields crisp without blue focus halos).
+pub(crate) fn input_frame_colors(
+    tokens: &ui_theme::ThemeTokens,
+    disabled: bool,
+    is_focused: bool,
+    has_error: bool,
+) -> (gpui::Hsla, gpui::Hsla) {
+    let fill = if disabled {
+        tokens.control.input_bg_disabled
+    } else if tokens.mode.is_dark() && is_focused {
+        gpui::Hsla::from(gpui::rgba(0xFFFFFF18))
+    } else {
+        tokens.control.input_bg
+    };
+    let border = if has_error {
+        tokens.control.destructive
+    } else if is_focused && !disabled {
+        tokens.control.input_border_focus
+    } else {
+        tokens.control.input_border
+    };
+    (fill, border)
+}
+
 /// Cached opt-in check for `MACOS_UI_CAPSULE_AUDIT=1` so hot render paths avoid
 /// per-control environment lock acquisition and string allocation.
 pub(crate) fn capsule_audit_enabled() -> bool {

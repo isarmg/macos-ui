@@ -408,6 +408,9 @@ impl RenderOnce for SidebarItem {
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
                                 .on_click(move |_, window, cx| {
                                     cx.stop_propagation();
                                     if let Some(ref handler) = on_toggle {

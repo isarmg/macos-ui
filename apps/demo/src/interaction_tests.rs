@@ -1,6 +1,9 @@
 //! Headless interaction tests for the real Focus Desk confirmation sheet.
 use super::*;
-use gpui::{KeyDownEvent, Keystroke, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, WindowingRequest};
+use gpui::{
+    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PlatformInput, WindowingRequest,
+};
 
 fn redraw(window: &mut Window, cx: &mut App) {
     window.refresh();
@@ -74,7 +77,13 @@ fn headless_delete_confirmation() {
                     assert!(inspector.offset().y < px(-200.0));
                     let initial = view.read(cx).tasks.len();
                     let target = view.read(cx).selected_task_id.expect("selected long task");
-                    click(905., 595., w, cx);
+                    let vp = w.viewport_size();
+                    click(
+                        f32::from(vp.width) - 145.0,
+                        f32::from(vp.height) - 45.0,
+                        w,
+                        cx,
+                    );
                     assert!(view.read(cx).delete_modal_handle.is_open(), "fixed footer remains clickable after scrolling");
                     assert_eq!(view.read(cx).pending_delete_id, Some(target));
                     press("escape", w, cx);

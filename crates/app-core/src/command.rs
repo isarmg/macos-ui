@@ -52,6 +52,11 @@ pub const CORE_COMMANDS: &[CommandDescriptor] = &[
         category: "View",
     },
     CommandDescriptor {
+        id: CommandId::ToggleSimulatedInactive,
+        label: "Toggle Simulated Inactive",
+        category: "View",
+    },
+    CommandDescriptor {
         id: CommandId::OpenSettingsModal,
         label: "Preferences…",
         category: "Application",

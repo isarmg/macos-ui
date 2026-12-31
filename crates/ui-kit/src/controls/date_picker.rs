@@ -64,15 +64,20 @@ pub fn days_in_month(year: i32, month: u32) -> u32 {
 
 /// Returns `0 = Sunday ..= 6 = Saturday` via Sakamoto's Gregorian weekday algorithm.
 pub fn weekday_sunday0(year: i32, month: u32, day: u32) -> usize {
-    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
-    let y = if month < 3 { year - 1 } else { year };
+    const T: [i64; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let y = if month < 3 {
+        year as i64 - 1
+    } else {
+        year as i64
+    };
     let m_idx = (month.clamp(1, 12) - 1) as usize;
-    ((y + y / 4 - y / 100 + y / 400 + T[m_idx] + day as i32).rem_euclid(7)) as usize
+    ((y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + T[m_idx] + day as i64)
+        .rem_euclid(7)) as usize
 }
 
 pub fn prev_year_month(year: i32, month: u32) -> (i32, u32) {
     if month <= 1 {
-        (year - 1, 12)
+        (year.saturating_sub(1), 12)
     } else {
         (year, month - 1)
     }
@@ -80,7 +85,7 @@ pub fn prev_year_month(year: i32, month: u32) -> (i32, u32) {
 
 pub fn next_year_month(year: i32, month: u32) -> (i32, u32) {
     if month >= 12 {
-        (year + 1, 1)
+        (year.saturating_add(1), 1)
     } else {
         (year, month + 1)
     }
@@ -557,7 +562,7 @@ impl RenderOnce for DatePicker {
         let focus_tokens = tokens.clone();
 
         Popover::new(self.id)
-            .anchor(PopoverAnchor::BottomLeft)
+            .anchor(PopoverAnchor::TopLeft)
             .arrow(true)
             .trigger_with(move |is_open, _, _| {
                 let bg = if is_open {
@@ -705,7 +710,7 @@ impl RenderOnce for DateRangePicker {
         let cal_id = ElementId::Name(format!("{}-rng-cal", self.id).into());
 
         Popover::new(self.id)
-            .anchor(PopoverAnchor::BottomLeft)
+            .anchor(PopoverAnchor::TopLeft)
             .arrow(true)
             .trigger_with(move |is_open, _, _| {
                 if !is_open {
@@ -850,7 +855,7 @@ impl RenderOnce for TimePicker {
         let focus_tokens = tokens.clone();
 
         Popover::new(self.id)
-            .anchor(PopoverAnchor::BottomLeft)
+            .anchor(PopoverAnchor::TopLeft)
             .arrow(true)
             .trigger_with(move |is_open, _, _| {
                 let bg = if is_open {

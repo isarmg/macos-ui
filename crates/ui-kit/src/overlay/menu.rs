@@ -139,6 +139,7 @@ pub struct MenuList {
     min_width: Pixels,
     max_height: Option<Pixels>,
     navigation: Option<(ElementId, FocusHandle)>,
+    on_close_submenu: Option<MenuAction>,
 }
 
 impl Default for MenuList {
@@ -154,7 +155,13 @@ impl MenuList {
             min_width: px(180.0),
             max_height: None,
             navigation: None,
+            on_close_submenu: None,
         }
+    }
+
+    fn on_close_submenu(mut self, handler: MenuAction) -> Self {
+        self.on_close_submenu = Some(handler);
+        self
     }
 
     pub fn min_width(mut self, width: Pixels) -> Self {
@@ -209,11 +216,18 @@ impl RenderOnce for MenuList {
         let ctl_scale = 1.0 + (tokens.typography.scale.factor() - 1.0) * 0.75;
         let row_h = grid.snap_even(px(22.0 * ctl_scale));
 
+        let first_item_id = self.entries.iter().find_map(|entry| match entry {
+            MenuEntry::Item(it) => Some(format!("{}", it.id)),
+            _ => None,
+        });
         let nav_scope = self
             .navigation
             .as_ref()
             .map(|(id, _)| format!("{id}"))
-            .unwrap_or_else(|| format!("menu-{}", self.entries.len()));
+            .unwrap_or_else(|| match first_item_id {
+                Some(first) => format!("menu-{first}-{}", self.entries.len()),
+                None => format!("menu-{}", self.entries.len()),
+            });
 
         let open_submenu_state = window.use_keyed_state(
             ElementId::Name(format!("{nav_scope}-open-submenu").into()),
@@ -221,11 +235,33 @@ impl RenderOnce for MenuList {
             |_, _| None::<usize>,
         );
         let active_submenu = *open_submenu_state.read(cx);
+        let submenu_focuses: Vec<(usize, FocusHandle)> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, entry)| match entry {
+                MenuEntry::Item(item) if item.submenu.is_some() => {
+                    let fh = window
+                        .use_keyed_state(
+                            ElementId::Name(format!("{nav_scope}-{}-sub-focus", item.id).into()),
+                            cx,
+                            |_, cx| cx.focus_handle(),
+                        )
+                        .read(cx)
+                        .clone();
+                    Some((i, fh))
+                }
+                _ => None,
+            })
+            .collect();
+        let any_submenu_focused = submenu_focuses
+            .iter()
+            .any(|(_, fh)| fh.is_focused(window));
 
         let navigation = self.navigation.map(|(id, focus)| {
             let selection = window.use_keyed_state(id.clone(), cx, |_, _| None::<usize>);
-            // Clear any stale highlight from a previous open session once focus leaves the menu.
-            if !focus.is_focused(window) {
+            // Clear any stale highlight from a previous open session once focus leaves this menu tree.
+            if !focus.is_focused(window) && !any_submenu_focused {
                 if selection.read(cx).is_some() {
                     selection.update(cx, |s, _| *s = None);
                 }
@@ -235,9 +271,21 @@ impl RenderOnce for MenuList {
             }
             (focus, selection)
         });
+        let parent_focus_for_sub = navigation.as_ref().map(|(f, _)| f.clone());
         let highlighted = navigation.as_ref().and_then(|(_, state)| *state.read(cx));
         let click_clear_selection = navigation.as_ref().map(|(_, state)| state.clone());
         let hover_clear_selection = navigation.as_ref().map(|(_, state)| state.clone());
+
+        let scroll_handle_opt = self.max_height.map(|_| {
+            window
+                .use_keyed_state(
+                    ElementId::Name(format!("{nav_scope}-scroll-handle").into()),
+                    cx,
+                    |_, _| ScrollHandle::new(),
+                )
+                .read(cx)
+                .clone()
+        });
 
         let navigable: Vec<(usize, Option<MenuAction>, bool)> = self
             .entries
@@ -262,6 +310,9 @@ impl RenderOnce for MenuList {
 
         if let Some((focus, selection)) = navigation {
             let sub_for_keys = open_submenu_state.clone();
+            let sub_focuses_key = submenu_focuses.clone();
+            let on_close_sub_key = self.on_close_submenu;
+            let scroll_for_keys = scroll_handle_opt.clone();
             col = col.track_focus(&focus).on_key_down(
                 move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
                     if !focus.is_focused(window) {
@@ -270,8 +321,16 @@ impl RenderOnce for MenuList {
                     let key = event.keystroke.key.as_str();
                     if !matches!(
                         key,
-                        "up" | "down" | "home" | "end" | "enter" | "space" | "right" | "left"
+                        "up" | "down" | "home" | "end" | "enter" | "space" | "right" | "left" | "escape"
                     ) {
+                        return;
+                    }
+                    if key == "escape" {
+                        if let Some(ref close_sub) = on_close_sub_key {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            close_sub(window, cx);
+                        }
                         return;
                     }
                     window.prevent_default();
@@ -291,6 +350,8 @@ impl RenderOnce for MenuList {
                                     cx.notify();
                                 });
                                 window.refresh();
+                            } else if let Some(ref close_sub) = on_close_sub_key {
+                                close_sub(window, cx);
                             }
                             return;
                         }
@@ -303,6 +364,11 @@ impl RenderOnce for MenuList {
                                     *s = Some(idx);
                                     cx.notify();
                                 });
+                                if let Some((_, sub_fh)) =
+                                    sub_focuses_key.iter().find(|(i, _)| *i == idx)
+                                {
+                                    window.focus(sub_fh, cx);
+                                }
                                 window.refresh();
                             }
                             return;
@@ -315,6 +381,11 @@ impl RenderOnce for MenuList {
                                         *s = Some(idx);
                                         cx.notify();
                                     });
+                                    if let Some((_, sub_fh)) =
+                                        sub_focuses_key.iter().find(|(i, _)| *i == idx)
+                                    {
+                                        window.focus(sub_fh, cx);
+                                    }
                                     window.refresh();
                                 } else if let Some(action) = handler {
                                     selection.update(cx, |s, _| *s = None);
@@ -339,12 +410,16 @@ impl RenderOnce for MenuList {
                         }),
                         _ => position.map_or(0, |n| (n + 1) % navigable.len()),
                     };
+                    let next_row = navigable[next].0;
                     selection.update(cx, |s, cx| {
-                        *s = Some(navigable[next].0);
+                        *s = Some(next_row);
                         cx.notify();
                     });
+                    if let Some(ref sh) = scroll_for_keys {
+                        sh.scroll_to_item(next_row);
+                    }
                     sub_for_keys.update(cx, |s, cx| {
-                        if *s != Some(navigable[next].0) {
+                        if *s != Some(next_row) {
                             *s = None;
                             cx.notify();
                         }
@@ -653,9 +728,6 @@ impl RenderOnce for MenuList {
                     }
 
                     if let Some(sub_entries) = item.submenu {
-                        // `gpui_base::Popup` uses `Positioner` which automatically flips horizontally
-                        // when the submenu would overflow the right edge of the window viewport, and
-                        // clamps vertically within `WINDOW_MARGIN = 8px`.
                         let mut sub_tokens = tokens.clone();
                         sub_tokens.surface.l2_elevated.a = 1.0;
                         let popup_id = ElementId::Name(format!("{item_id}-submenu-popup").into());
@@ -663,9 +735,29 @@ impl RenderOnce for MenuList {
                             .anchor(Anchor::LeftCenter)
                             .offset(px(4.0));
                         if submenu_open {
-                            let sub_list = MenuList::new()
+                            let mut sub_list = MenuList::new()
                                 .min_width(px(164.0))
                                 .entries(sub_entries);
+                            if let Some((_, sub_fh)) =
+                                submenu_focuses.iter().find(|(i, _)| *i == index)
+                            {
+                                let sub_nav_id =
+                                    ElementId::Name(format!("{nav_scope}-{item_id}-sub-nav").into());
+                                let close_sub_state = open_submenu_state.clone();
+                                let restore_parent = parent_focus_for_sub.clone();
+                                sub_list = sub_list
+                                    .keyboard_navigation(sub_nav_id, sub_fh)
+                                    .on_close_submenu(Rc::new(move |window, cx| {
+                                        close_sub_state.update(cx, |s, cx| {
+                                            *s = None;
+                                            cx.notify();
+                                        });
+                                        if let Some(ref pf) = restore_parent {
+                                            window.focus(pf, cx);
+                                        }
+                                        window.refresh();
+                                    }));
+                            }
                             popup = popup.content(l2_elevated_panel(
                                 &sub_tokens,
                                 grid,
@@ -681,13 +773,7 @@ impl RenderOnce for MenuList {
             }
         }
 
-        if let Some(max_h) = self.max_height {
-            let scroll_state = window.use_keyed_state(
-                ElementId::Name(format!("{nav_scope}-scroll-handle").into()),
-                cx,
-                |_, _| ScrollHandle::new(),
-            );
-            let scroll_handle = scroll_state.read(cx).clone();
+        if let (Some(max_h), Some(scroll_handle)) = (self.max_height, scroll_handle_opt) {
             let offset_y = f32::from(scroll_handle.offset().y);
             let max_y = f32::from(scroll_handle.max_offset().y);
             let show_up = offset_y < -1.0;
@@ -729,7 +815,10 @@ impl RenderOnce for MenuList {
                                 .track_scroll(&scroll_handle)
                                 .child(col),
                         )
-                        .child(OverlayScrollbar::vertical(&scroll_handle)),
+                        .child(
+                            OverlayScrollbar::vertical(&scroll_handle)
+                                .id(ElementId::Name(format!("{nav_scope}-scrollbar").into())),
+                        ),
                 )
                 .when(show_down, |this| {
                     this.child(

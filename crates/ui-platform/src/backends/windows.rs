@@ -20,8 +20,8 @@ use windows::Win32::Graphics::Dwm::{
     DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE, DWMNCRP_DISABLED,
     DWMNCRP_USEWINDOWSTYLE, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY,
     DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW,
-    DWMSBT_TRANSIENTWINDOW, DwmSetWindowAttribute,
+    DWMWCP_DEFAULT, DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMSBT_MAINWINDOW, DWMSBT_NONE,
+    DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DwmSetWindowAttribute,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -46,7 +46,14 @@ impl PlatformAdapter for Windows11Backend {
     }
 
     fn display_name(&self) -> &'static str {
-        "Windows 11"
+        #[cfg(target_arch = "aarch64")]
+        {
+            "Windows 11 (ARM64)"
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            "Windows 11 (x64)"
+        }
     }
 
     fn titlebar_options(&self, title: Option<&str>) -> TitlebarOptions {
@@ -68,6 +75,14 @@ impl PlatformAdapter for Windows11Backend {
             placement: WindowControlsPlacement::TrailingCustom,
             render_custom_window_controls: true,
         }
+    }
+
+    fn preferred_window_background(&self) -> WindowBackgroundAppearance {
+        WindowBackgroundAppearance::Transparent
+    }
+
+    fn supports_client_rounded_frame(&self) -> bool {
+        true
     }
 
     fn apply_window_material(
@@ -127,8 +142,10 @@ impl PlatformAdapter for Windows11Backend {
         let dark_flag = BOOL::from(is_dark);
         let backdrop_none: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_NONE;
         let no_round: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND;
+        let default_round: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_DEFAULT;
         let border_none: u32 = DWMWA_COLOR_NONE;
         let ncrp_disabled: u32 = DWMNCRP_DISABLED.0 as u32;
+        let ncrp_default: u32 = DWMNCRP_USEWINDOWSTYLE.0 as u32;
         let ok = unsafe {
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -154,13 +171,39 @@ impl PlatformAdapter for Windows11Backend {
                 (&border_none as *const u32).cast::<c_void>(),
                 size_of::<u32>() as u32,
             );
-            let r_ncrp = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_NCRENDERING_POLICY,
-                (&ncrp_disabled as *const u32).cast::<c_void>(),
-                size_of::<u32>() as u32,
-            );
-            r_corner.is_ok() && r_border.is_ok() && r_ncrp.is_ok()
+            if r_corner.is_ok() && r_border.is_ok() {
+                let r_ncrp = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_NCRENDERING_POLICY,
+                    (&ncrp_disabled as *const u32).cast::<c_void>(),
+                    size_of::<u32>() as u32,
+                );
+                if r_ncrp.is_ok() {
+                    true
+                } else {
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_NCRENDERING_POLICY,
+                        (&ncrp_default as *const u32).cast::<c_void>(),
+                        size_of::<u32>() as u32,
+                    );
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_WINDOW_CORNER_PREFERENCE,
+                        (&default_round as *const DWM_WINDOW_CORNER_PREFERENCE).cast::<c_void>(),
+                        size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+                    );
+                    false
+                }
+            } else {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_WINDOW_CORNER_PREFERENCE,
+                    (&default_round as *const DWM_WINDOW_CORNER_PREFERENCE).cast::<c_void>(),
+                    size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+                );
+                false
+            }
         };
         if ok {
             window.set_background_appearance(WindowBackgroundAppearance::Transparent);

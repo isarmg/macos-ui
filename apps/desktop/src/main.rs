@@ -8,22 +8,20 @@
 //! - Concentric Floating Liquid Glass Sidebar (`236px`, `8px` pad) hosting macOS Traffic Lights
 //! - Unified `52px` flat workspace toolbar with double-click `toggle_maximize` and `16px` hairline.
 
-use app_core::{AppCommand, AppState};
+use app_core::{AppCommand, AppState, SidebarSection};
 use gpui::{
-    AnyElement, AppContext, Background, BorrowAppContext, Bounds, Context, FontWeight, Hsla,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, ScrollHandle,
-    StatefulInteractiveElement, Styled, Subscription, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowControlArea, WindowOptions, canvas, div, prelude::FluentBuilder, px, rgba,
-    size,
+    AppContext, BorrowAppContext, Bounds, Context, FocusHandle, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled,
+    Subscription, Window, WindowBounds, WindowOptions, div, prelude::FluentBuilder, px, size,
 };
-use ui_kit::surface::{concentric_liquid_glass_layer, continuous_layer};
+use ui_kit::surface::{concentric_liquid_glass_layer, continuous_layer, g4_corners_fill_layer};
 use ui_kit::{
     Button, Icon, IconName, ListItem, OverlayScrollbar, SidebarGroup, SidebarItem, TrafficLights,
+    drag_spacer, effective_window_outer_radius, outer_window_border_stroke,
+    sync_window_custom_frame,
 };
 use ui_platform::PlatformContext;
-use ui_theme::{
-    ActiveThemeExt, ContinuousCornerSpec, ControlHeight, PhysicalPixelGrid, ThemeState,
-};
+use ui_theme::{ActiveThemeExt, AppearanceMode, ControlHeight, PhysicalPixelGrid, ThemeState};
 
 include!(concat!(env!("OUT_DIR"), "/embedded_fonts.rs"));
 
@@ -31,81 +29,38 @@ fn chosen_height(px: u32) -> ControlHeight {
     ControlHeight::new(px).expect("application-supplied height")
 }
 
-fn drag_spacer() -> gpui::Div {
-    div()
-        .h_full()
-        .window_control_area(WindowControlArea::Drag)
-        .on_mouse_down(MouseButton::Left, |event, window, cx| {
-            if event.click_count == 2 {
-                PlatformContext::global(cx).toggle_maximize(window);
-                cx.stop_propagation();
-            }
-        })
-}
-
-fn g4_corners_fill_layer(
-    spec: ContinuousCornerSpec,
-    fill: impl Into<Background>,
-    tl: bool,
-    tr: bool,
-    br: bool,
-    bl: bool,
-) -> AnyElement {
-    let fill: Background = fill.into();
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            if !fill.is_transparent()
-                && let Some(path) = spec.build_corners_fill_path(bounds, tl, tr, br, bl)
-            {
-                window.paint_path(path, fill);
-            }
-        },
-    )
-    .absolute()
-    .inset_0()
-    .into_any_element()
-}
-
 struct DesktopApp {
     state: AppState,
+    focus: FocusHandle,
     list_scroll: ScrollHandle,
+    next_item_num: usize,
     _subscriptions: Vec<Subscription>,
 }
 
 impl DesktopApp {
-    fn effective_outer_radius(&self, window: &Window) -> Pixels {
-        if !window.is_maximized() && !window.is_fullscreen() {
-            px(26.0)
-        } else {
-            px(0.0)
-        }
-    }
-
-    fn sync_custom_frame(window: &mut Window, cx: &mut gpui::App) {
-        let is_dark = cx.theme_tokens().mode.is_dark();
-        let is_active = cx.theme_tokens().activity.is_active();
-        PlatformContext::global(cx).apply_transparent_custom_frame(window, is_dark, is_active);
-        cx.update_global::<ThemeState, _>(|theme, cx| {
-            theme.set_backdrop_translucent(false, cx);
-        });
-    }
-
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let appearance = window.appearance();
         let active = window.is_window_active();
+        let launch_appearance = AppearanceMode::from_launch_args(std::env::args());
         cx.update_global::<ThemeState, _>(|theme, cx| {
-            theme.sync_system_appearance(appearance, cx);
+            if let Some(mode) = launch_appearance {
+                theme.set_appearance(mode, false, cx);
+            } else {
+                theme.sync_system_appearance(appearance, cx);
+            }
             theme.set_window_active(active, cx);
         });
-        Self::sync_custom_frame(window, cx);
+        sync_window_custom_frame(window, cx);
+
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
 
         let sub_activation = cx.observe_window_activation(window, |_this, window, cx| {
             let active = window.is_window_active();
             cx.update_global::<ThemeState, _>(|theme, cx| {
                 theme.set_window_active(active, cx);
             });
-            Self::sync_custom_frame(window, cx);
+            sync_window_custom_frame(window, cx);
             cx.notify();
         });
 
@@ -114,7 +69,7 @@ impl DesktopApp {
             cx.update_global::<ThemeState, _>(|theme, cx| {
                 theme.sync_system_appearance(appearance, cx);
             });
-            Self::sync_custom_frame(window, cx);
+            sync_window_custom_frame(window, cx);
             cx.notify();
         });
 
@@ -122,10 +77,16 @@ impl DesktopApp {
             cx.notify();
         });
 
+        let sub_theme = cx.observe_global::<ThemeState>(|_this, cx| {
+            cx.notify();
+        });
+
         Self {
             state: AppState::default(),
+            focus,
             list_scroll: ScrollHandle::new(),
-            _subscriptions: vec![sub_activation, sub_appearance, sub_display],
+            next_item_num: 1,
+            _subscriptions: vec![sub_activation, sub_appearance, sub_display, sub_theme],
         }
     }
 }
@@ -139,9 +100,7 @@ impl Render for DesktopApp {
         let fonts = platform.font_stack();
         let insets = platform.titlebar_insets(window.is_maximized(), window.is_fullscreen());
         let is_maximized = window.is_maximized();
-        let is_dark = tokens.mode.is_dark();
-        let is_active = tokens.activity.is_active();
-        let outer_radius = self.effective_outer_radius(window);
+        let outer_radius = effective_window_outer_radius(window, px(26.0), cx);
         let outer_spec = tokens.corner(outer_radius);
 
         let sb_pad = grid.snap(px(8.0));
@@ -208,18 +167,34 @@ impl Render for DesktopApp {
                             .child(drag_spacer().flex_1()),
                     )
                     .child(
-                        div().px(px(10.0)).pb(px(10.0)).child(
-                            SidebarGroup::new("WORKSPACE").child(
-                                SidebarItem::new("ws-all", "全部项目")
-                                    .leading_icon(
-                                        Icon::new(IconName::Inbox)
-                                            .size(px(14.0))
-                                            .color(tokens.control.sidebar_selection_text),
-                                    )
-                                    .badge(format!("{}", self.state.documents.len()))
-                                    .selected(true),
-                            ),
-                        ),
+                        div()
+                            .id("desktop-sidebar-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px(px(10.0))
+                            .pb(px(10.0))
+                            .child({
+                                let e_all = cx.entity().clone();
+                                SidebarGroup::new("工作区").child(
+                                    SidebarItem::new("ws-all", "全部项目")
+                                        .leading_icon(
+                                            Icon::new(IconName::Inbox)
+                                                .size(px(14.0))
+                                                .color(tokens.control.sidebar_selection_text),
+                                        )
+                                        .badge(format!("{}", self.state.documents.len()))
+                                        .selected(true)
+                                        .on_click(move |_, _, cx| {
+                                            e_all.update(cx, |this, cx| {
+                                                this.state.dispatch(AppCommand::SelectSection(
+                                                    SidebarSection::Overview,
+                                                ));
+                                                cx.notify();
+                                            });
+                                        }),
+                                )
+                            }),
                     ),
             );
 
@@ -235,33 +210,40 @@ impl Render for DesktopApp {
                     .relative()
                     .flex_1()
                     .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_row()
                     .items_center()
                     .child(
                         drag_spacer()
+                            .min_w_0()
+                            .overflow_hidden()
                             .pl(px(18.0))
                             .flex()
                             .flex_row()
                             .items_center()
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .truncate()
                                     .text_size(px(15.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(tokens.text.primary)
-                                    .child("Desktop App"),
+                                    .child("工作台"),
                             ),
                     )
-                    .child(drag_spacer().flex_1())
+                    .child(drag_spacer().flex_1().min_w_0())
                     .child(
-                        div().pr(px(16.0)).child(
+                        div().pr(px(16.0)).flex_shrink_0().child(
                             Button::new("desktop-add", "+ 新建", chosen_height(25))
                                 .primary()
                                 .on_click(move |_, _, cx| {
                                     entity.update(cx, |this, cx| {
+                                        let num = this.next_item_num;
+                                        this.next_item_num += 1;
                                         this.state.dispatch(AppCommand::CreateDocument {
-                                            title: "新业务条目".into(),
-                                            tag: "Core".into(),
+                                            title: format!("新业务条目 #{num}"),
+                                            tag: "核心".into(),
                                         });
                                         cx.notify();
                                     });
@@ -276,16 +258,12 @@ impl Render for DesktopApp {
                     .child(div().w_full().h(hairline).bg(tokens.border.hairline)),
             );
 
-        let outer_stroke = match (is_dark, is_active) {
-            (false, true) => Some((Hsla::from(rgba(0x00000020)), hairline)),
-            (false, false) => Some((Hsla::from(rgba(0x00000016)), hairline)),
-            (true, true) => Some((Hsla::from(rgba(0xFFFFFF1C)), hairline)),
-            (true, false) => Some((Hsla::from(rgba(0xFFFFFF12)), hairline)),
-        };
+        let outer_stroke = Some(outer_window_border_stroke(&tokens, hairline));
 
         div()
             .relative()
             .size_full()
+            .track_focus(&self.focus)
             .bg(gpui::transparent_black())
             .text_color(tokens.text.primary)
             .font(fonts.ui_font())
@@ -369,7 +347,7 @@ impl Render for DesktopApp {
                             .child(sidebar),
                     ),
             )
-            .when(!is_maximized && !window.is_fullscreen(), |shell| {
+            .when(f32::from(outer_radius) > 0.0, |shell| {
                 shell.child(continuous_layer(outer_spec, None, outer_stroke, None))
             })
     }
@@ -384,8 +362,12 @@ fn main() {
             let bounds = Bounds::centered(None, size(px(980.0), px(640.0)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(platform.titlebar_options(Some("Desktop App"))),
-                window_background: WindowBackgroundAppearance::Transparent,
+                window_min_size: Some(size(px(680.0), px(460.0))),
+                titlebar: Some(platform.titlebar_options(Some("工作台"))),
+                window_background: platform.preferred_window_background(),
+                window_decorations: platform
+                    .supports_client_rounded_frame()
+                    .then_some(gpui::WindowDecorations::Client),
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |window, cx| {

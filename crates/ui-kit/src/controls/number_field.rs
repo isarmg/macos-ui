@@ -12,8 +12,31 @@ use gpui_base::{Input, input::InputState};
 use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid};
 
 use crate::controls::{Icon, IconName};
-use crate::focus::apply_focus_ring;
 use crate::surface::{continuous_layer, interactive_continuous_layer};
+
+fn parse_field_number(
+    raw: &str,
+    prefix: Option<&str>,
+    suffix: Option<&str>,
+    min: f64,
+    max: f64,
+    precision: usize,
+) -> Option<f64> {
+    let mut s = raw.trim();
+    if let Some(p) = prefix
+        && !p.is_empty()
+        && let Some(rest) = s.strip_prefix(p)
+    {
+        s = rest.trim_start();
+    }
+    if let Some(sf) = suffix
+        && !sf.is_empty()
+        && let Some(rest) = s.strip_suffix(sf)
+    {
+        s = rest.trim_end();
+    }
+    parse_number(s, min, max, precision)
+}
 
 /// Parses a user-typed numeric string (stripping currency symbols, `%`, spaces, and commas),
 /// clamps into `[min, max]`, and rounds to `precision` decimals.
@@ -174,17 +197,74 @@ impl RenderOnce for NumberField {
             .clone()
             .tab_stop(!self.disabled && self.input_state.is_none());
 
+        let val = if self.value.is_finite() {
+            self.value
+        } else {
+            self.min
+        };
         let formatted = format_number(
-            self.value,
+            val,
             self.precision,
             self.prefix.as_deref(),
             self.suffix.as_deref(),
         );
 
-        let can_dec = !self.disabled && self.value > self.min + 1e-9;
-        let can_inc = !self.disabled && self.value < self.max - 1e-9;
+        let is_input_focused = self
+            .input_state
+            .as_ref()
+            .is_some_and(|st| super::sync_input_focus(st, self.disabled, window, cx));
+        let is_focused = is_input_focused || focus_handle.is_focused(window);
 
-        let val = self.value;
+        if let Some(ref input_st) = self.input_state {
+            let synced_state = window.use_keyed_state(
+                ElementId::Name(format!("{}-nf-synced", self.id).into()),
+                cx,
+                |_, _| (f64::NAN, false),
+            );
+            let (last_val, was_focused) = *synced_state.read(cx);
+            if !is_input_focused {
+                if was_focused {
+                    // Blur commit: normalize or revert any uncommitted edits.
+                    let raw = input_st.read(cx).value().to_string();
+                    let committed = parse_field_number(
+                        &raw,
+                        self.prefix.as_deref(),
+                        self.suffix.as_deref(),
+                        self.min,
+                        self.max,
+                        self.precision,
+                    )
+                    .unwrap_or(val);
+                    let txt = format_number(
+                        committed,
+                        self.precision,
+                        self.prefix.as_deref(),
+                        self.suffix.as_deref(),
+                    );
+                    if input_st.read(cx).value().as_ref() != txt.as_ref() {
+                        input_st.update(cx, |s, cx| s.set_value(txt, window, cx));
+                    }
+                    if (committed - val).abs() > 1e-9
+                        && let Some(ref h) = self.on_change
+                    {
+                        h(committed, window, cx);
+                    }
+                    synced_state.update(cx, |st, _| *st = (committed, false));
+                } else if !last_val.is_finite() || (last_val - val).abs() > 1e-9 {
+                    if input_st.read(cx).value().as_ref() != formatted.as_ref() {
+                        let txt = formatted.clone();
+                        input_st.update(cx, |s, cx| s.set_value(txt, window, cx));
+                    }
+                    synced_state.update(cx, |st, _| *st = (val, false));
+                }
+            } else if !was_focused {
+                synced_state.update(cx, |st, _| *st = (val, true));
+            }
+        }
+
+        let can_dec = !self.disabled && val > self.min + 1e-9;
+        let can_inc = !self.disabled && val < self.max - 1e-9;
+
         let min = self.min;
         let max = self.max;
         let step = self.step;
@@ -193,7 +273,6 @@ impl RenderOnce for NumberField {
         let on_inc = self.on_change.clone();
         let on_commit = self.on_change.clone();
         let on_key = self.on_change;
-        let focus_tokens = tokens.clone();
         let dec_input = self.input_state.clone();
         let inc_input = self.input_state.clone();
         let key_input = self.input_state.clone();
@@ -206,6 +285,9 @@ impl RenderOnce for NumberField {
         let suffix_key = self.suffix.clone();
         let prefix_commit = self.prefix.clone();
         let suffix_commit = self.suffix.clone();
+
+        let (fill_color, border_color) =
+            super::input_frame_colors(&tokens, self.disabled, is_focused, false);
 
         div()
             .id(self.id.clone())
@@ -220,15 +302,10 @@ impl RenderOnce for NumberField {
             .items_center()
             .justify_between()
             .gap(px(4.0))
-            .focus_visible(move |s| apply_focus_ring(s, &focus_tokens))
             .child(continuous_layer(
                 spec,
-                Some(if self.disabled {
-                    tokens.control.input_bg_disabled
-                } else {
-                    tokens.control.input_bg
-                }),
-                Some((tokens.control.input_border, hairline)),
+                Some(fill_color),
+                Some((border_color, hairline)),
                 None,
             ))
             .when(!self.disabled, |el| {
@@ -242,8 +319,22 @@ impl RenderOnce for NumberField {
                         _ => None,
                     };
                     if let (Some(d), Some(h)) = (delta, &on_key) {
+                        window.prevent_default();
                         cx.stop_propagation();
-                        let next = step_number(val, d, min, max, prec);
+                        let cur_base = key_input
+                            .as_ref()
+                            .and_then(|st| {
+                                parse_field_number(
+                                    st.read(cx).value().as_ref(),
+                                    prefix_key.as_deref(),
+                                    suffix_key.as_deref(),
+                                    min,
+                                    max,
+                                    prec,
+                                )
+                            })
+                            .unwrap_or(val);
+                        let next = step_number(cur_base, d, min, max, prec);
                         if let Some(ref st) = key_input {
                             let txt = format_number(
                                 next,
@@ -286,22 +377,37 @@ impl RenderOnce for NumberField {
                         ),
                     )
                     .when(can_dec, |b| {
-                        b.on_click(move |ev, window, cx| {
-                            if let Some(ref h) = on_dec {
-                                let mult = if ev.modifiers().shift { 10.0 } else { 1.0 };
-                                let next = step_number(val, -step * mult, min, max, prec);
-                                if let Some(ref st) = dec_input {
-                                    let txt = format_number(
-                                        next,
-                                        prec,
-                                        prefix_dec.as_deref(),
-                                        suffix_dec.as_deref(),
-                                    );
-                                    st.update(cx, |s, cx| s.set_value(txt, window, cx));
+                        b.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(move |ev, window, cx| {
+                                cx.stop_propagation();
+                                if let Some(ref h) = on_dec {
+                                    let mult = if ev.modifiers().shift { 10.0 } else { 1.0 };
+                                    let cur_base = dec_input
+                                        .as_ref()
+                                        .and_then(|st| {
+                                            parse_field_number(
+                                                st.read(cx).value().as_ref(),
+                                                prefix_dec.as_deref(),
+                                                suffix_dec.as_deref(),
+                                                min,
+                                                max,
+                                                prec,
+                                            )
+                                        })
+                                        .unwrap_or(val);
+                                    let next = step_number(cur_base, -step * mult, min, max, prec);
+                                    if let Some(ref st) = dec_input {
+                                        let txt = format_number(
+                                            next,
+                                            prec,
+                                            prefix_dec.as_deref(),
+                                            suffix_dec.as_deref(),
+                                        );
+                                        st.update(cx, |s, cx| s.set_value(txt, window, cx));
+                                    }
+                                    h(next, window, cx);
                                 }
-                                h(next, window, cx);
-                            }
-                        })
+                            })
                     }),
             )
             .child(if let Some(input_st) = self.input_state.filter(|_| !self.disabled) {
@@ -326,7 +432,15 @@ impl RenderOnce for NumberField {
                             }
                             cx.stop_propagation();
                             let raw = st_commit.read(cx).value().to_string();
-                            let next = parse_number(&raw, min, max, prec).unwrap_or(val);
+                            let next = parse_field_number(
+                                &raw,
+                                prefix_commit.as_deref(),
+                                suffix_commit.as_deref(),
+                                min,
+                                max,
+                                prec,
+                            )
+                            .unwrap_or(val);
                             let txt = format_number(
                                 next,
                                 prec,
@@ -390,22 +504,37 @@ impl RenderOnce for NumberField {
                         ),
                     )
                     .when(can_inc, |b| {
-                        b.on_click(move |ev, window, cx| {
-                            if let Some(ref h) = on_inc {
-                                let mult = if ev.modifiers().shift { 10.0 } else { 1.0 };
-                                let next = step_number(val, step * mult, min, max, prec);
-                                if let Some(ref st) = inc_input {
-                                    let txt = format_number(
-                                        next,
-                                        prec,
-                                        prefix_inc.as_deref(),
-                                        suffix_inc.as_deref(),
-                                    );
-                                    st.update(cx, |s, cx| s.set_value(txt, window, cx));
+                        b.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(move |ev, window, cx| {
+                                cx.stop_propagation();
+                                if let Some(ref h) = on_inc {
+                                    let mult = if ev.modifiers().shift { 10.0 } else { 1.0 };
+                                    let cur_base = inc_input
+                                        .as_ref()
+                                        .and_then(|st| {
+                                            parse_field_number(
+                                                st.read(cx).value().as_ref(),
+                                                prefix_inc.as_deref(),
+                                                suffix_inc.as_deref(),
+                                                min,
+                                                max,
+                                                prec,
+                                            )
+                                        })
+                                        .unwrap_or(val);
+                                    let next = step_number(cur_base, step * mult, min, max, prec);
+                                    if let Some(ref st) = inc_input {
+                                        let txt = format_number(
+                                            next,
+                                            prec,
+                                            prefix_inc.as_deref(),
+                                            suffix_inc.as_deref(),
+                                        );
+                                        st.update(cx, |s, cx| s.set_value(txt, window, cx));
+                                    }
+                                    h(next, window, cx);
                                 }
-                                h(next, window, cx);
-                            }
-                        })
+                            })
                     }),
             )
     }

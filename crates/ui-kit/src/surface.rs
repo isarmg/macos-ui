@@ -2,10 +2,76 @@
 //! corner geometry (`ContinuousCornerSpec`) and exact normal-offset physical-pixel hairlines.
 
 use gpui::{
-    AnyElement, Background, Bounds, Div, Hsla, IntoElement, ParentElement, PathBuilder, Pixels,
-    Styled, canvas, div, linear_color_stop, linear_gradient, point, px, size,
+    AnyElement, Background, Bounds, Div, Hsla, IntoElement, ParentElement, Path, PathBuilder,
+    Pixels, Styled, canvas, div, linear_color_stop, linear_gradient, point, px, size,
 };
 use ui_theme::{ContinuousCornerSpec, PhysicalPixelGrid, ThemeTokens};
+
+/// Exact 4-quadrant cubic Bézier circle constant (`4/3 * (sqrt(2) - 1)`), max radial error < `0.00027 * r`.
+const CIRCLE_KAPPA: f32 = 0.552_284_8;
+
+/// Builds a mathematically exact 4-quadrant cubic Bézier circle path centered at `(cx, cy)`.
+///
+/// Pass `stroke: None` for a filled disk or `stroke: Some(width)` for a stroked ring.
+pub fn build_circle_path(cx: f32, cy: f32, radius: f32, stroke: Option<Pixels>) -> Option<Path> {
+    if !radius.is_finite() || radius <= 0.1 {
+        return None;
+    }
+    let c = radius * CIRCLE_KAPPA;
+    let mut pb = match stroke {
+        Some(sw) => PathBuilder::stroke(sw),
+        None => PathBuilder::fill(),
+    };
+    pb.move_to(point(px(cx), px(cy - radius)));
+    pb.cubic_bezier_to(
+        point(px(cx + radius), px(cy)),
+        point(px(cx + c), px(cy - radius)),
+        point(px(cx + radius), px(cy - c)),
+    );
+    pb.cubic_bezier_to(
+        point(px(cx), px(cy + radius)),
+        point(px(cx + radius), px(cy + c)),
+        point(px(cx + c), px(cy + radius)),
+    );
+    pb.cubic_bezier_to(
+        point(px(cx - radius), px(cy)),
+        point(px(cx - c), px(cy + radius)),
+        point(px(cx - radius), px(cy + c)),
+    );
+    pb.cubic_bezier_to(
+        point(px(cx), px(cy - radius)),
+        point(px(cx - radius), px(cy - c)),
+        point(px(cx - c), px(cy - radius)),
+    );
+    pb.close();
+    pb.build().ok()
+}
+
+/// Paints a GPU-accelerated Apple G⁴ continuous-corner fill with per-corner rounding masks
+/// (`tl`, `tr`, `br`, `bl`) as a non-blocking absolute layer.
+pub fn g4_corners_fill_layer(
+    spec: ContinuousCornerSpec,
+    fill: impl Into<Background>,
+    tl: bool,
+    tr: bool,
+    br: bool,
+    bl: bool,
+) -> AnyElement {
+    let fill: Background = fill.into();
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            if !fill.is_transparent()
+                && let Some(path) = spec.build_corners_fill_path(bounds, tl, tr, br, bl)
+            {
+                window.paint_path(path, fill);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
 
 /// Paints a GPU-accelerated Apple continuous-corner shape (`fill`, optional outer 1px hairline
 /// stroke, optional inner 1px bright micro-highlight stroke) as a non-blocking absolute layer.
@@ -102,10 +168,10 @@ pub fn interactive_continuous_layer(
 #[allow(clippy::too_many_arguments)]
 pub fn interactive_glass_layer(
     spec: ContinuousCornerSpec,
-    _top_fill: Hsla,
-    bottom_fill: Hsla,
-    _hover_top_fill: Hsla,
-    hover_bottom_fill: Hsla,
+    top_fill: Hsla,
+    _bottom_fill: Hsla,
+    hover_top_fill: Hsla,
+    _hover_bottom_fill: Hsla,
     _bottom_shade: Hsla,
     outer_rim: Hsla,
     specular_bright: Hsla,
@@ -124,9 +190,9 @@ pub fn interactive_glass_layer(
         move |bounds, hitbox, window, _| {
             let hovered = hitbox.is_some_and(|hb| hb.is_hovered(window));
             let fill = if hovered {
-                hover_bottom_fill
+                hover_top_fill
             } else {
-                bottom_fill
+                top_fill
             };
 
             // 1. Clean uniform translucent glass body (zero plastic body gradient)

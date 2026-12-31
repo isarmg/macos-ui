@@ -511,7 +511,11 @@ impl ThemeTokens {
     }
 
     /// Destructive ink on neutral surfaces; use the filled token only on filled controls.
+    /// Desaturates gracefully when the host window is inactive to match inactive tinted surfaces.
     pub fn destructive_ink(&self) -> Hsla {
+        if !self.activity.is_active() {
+            return self.text.secondary;
+        }
         if self.mode.is_dark() {
             Hsla::from(gpui::rgba(0xFF6961FF))
         } else {

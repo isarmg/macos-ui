@@ -10,16 +10,23 @@ mod windows;
 #[cfg(target_os = "macos")]
 mod macos;
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(target_os = "linux")]
+mod linux;
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 mod fallback;
 
-// Always compile macos and fallback models under tests so cross-platform invariants are verified
-// even when running `cargo test` on a single host OS.
+// Always compile macos, linux, and fallback models under tests so cross-platform invariants are
+// verified even when running `cargo test` on a single host OS.
 #[cfg(all(test, not(target_os = "macos")))]
 #[allow(dead_code)]
 mod macos;
 
-#[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
+#[cfg(all(test, not(target_os = "linux")))]
+#[allow(dead_code)]
+mod linux;
+
+#[cfg(all(test, any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 #[allow(dead_code)]
 mod fallback;
 
@@ -34,7 +41,12 @@ pub(crate) fn current_backend() -> Arc<dyn PlatformAdapter> {
         Arc::new(macos::MacosBackend)
     }
 
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        Arc::new(linux::LinuxBackend)
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
         Arc::new(fallback::FallbackBackend)
     }
@@ -51,8 +63,13 @@ mod tests {
     fn macos_backend_contract_uses_leading_traffic_lights_and_cmd() {
         let mac = macos::MacosBackend;
         let insets = mac.titlebar_insets(false, false);
-        assert_eq!(insets.placement, WindowControlsPlacement::LeadingNative);
-        assert!(!insets.render_custom_window_controls);
+        assert_eq!(insets.placement, WindowControlsPlacement::LeadingCustom);
+        assert!(insets.render_custom_window_controls);
+        assert!(mac.supports_client_rounded_frame());
+        assert_eq!(
+            mac.preferred_window_background(),
+            gpui::WindowBackgroundAppearance::Transparent
+        );
         assert_eq!(mac.menu_host_mode(), MenuHostMode::NativeTopBar);
         assert_eq!(
             mac.format_display_shortcut(&LogicalShortcut::primary("k")),

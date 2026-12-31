@@ -12,7 +12,6 @@ use gpui_base::{Input, Selectable, input::InputState};
 use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid};
 
 use crate::controls::{Icon, IconName};
-use crate::focus::apply_focus_ring;
 use crate::overlay::{Popover, PopoverAnchor};
 use crate::surface::{continuous_layer, interactive_continuous_layer, interactive_glass_layer};
 
@@ -119,10 +118,9 @@ impl RenderOnce for MultiSelect {
         let id_str = format!("{}", self.id);
 
         let tokens_trig = tokens.clone();
-        let focus_tokens = tokens.clone();
         let search_focus = search_state.as_ref().map(|st| st.focus_handle(cx));
         let mut pop = Popover::new(self.id)
-            .anchor(PopoverAnchor::BottomLeft)
+            .anchor(PopoverAnchor::TopLeft)
             .menu_style();
         if let Some(ref sf) = search_focus {
             pop = pop.track_focus(sf);
@@ -201,7 +199,6 @@ impl RenderOnce for MultiSelect {
                     .justify_between()
                     .gap(px(8.0))
                     .hover(|s| s)
-                    .focus_visible(move |s| apply_focus_ring(s, &focus_tokens))
                     .child(interactive_glass_layer(
                         spec,
                         bg,
@@ -258,6 +255,9 @@ impl RenderOnce for MultiSelect {
 
                 if let Some(ref st) = search_state {
                     let s_spec = tokens.corner(px(7.0));
+                    let s_focused = st.focus_handle(cx).is_focused(window);
+                    let (s_bg, s_border) =
+                        super::input_frame_colors(&tokens, false, s_focused, false);
                     col = col.child(
                         div()
                             .relative()
@@ -271,8 +271,8 @@ impl RenderOnce for MultiSelect {
                             .gap(px(6.0))
                             .child(continuous_layer(
                                 s_spec,
-                                Some(tokens.control.input_bg),
-                                Some((tokens.control.input_border, hairline)),
+                                Some(s_bg),
+                                Some((s_border, hairline)),
                                 None,
                             ))
                             .child(
@@ -288,6 +288,7 @@ impl RenderOnce for MultiSelect {
                                     .flex_1()
                                     .min_w_0()
                                     .text_size(tokens.typography.caption)
+                                    .text_color(tokens.text.primary)
                                     .child(Input::new(st)),
                             ),
                     );
@@ -307,19 +308,19 @@ impl RenderOnce for MultiSelect {
                         }
                     }
                     matched_count += 1;
-                    if opt.group != last_group
-                        && let Some(ref g) = opt.group
-                    {
-                        list_inner = list_inner.child(
-                            div()
-                                .px(px(8.0))
-                                .pt(px(4.0))
-                                .pb(px(2.0))
-                                .text_size(tokens.typography.caption1)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens.text.tertiary)
-                                .child(g.clone()),
-                        );
+                    if opt.group != last_group {
+                        if let Some(ref g) = opt.group {
+                            list_inner = list_inner.child(
+                                div()
+                                    .px(px(8.0))
+                                    .pt(px(4.0))
+                                    .pb(px(2.0))
+                                    .text_size(tokens.typography.caption1)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(tokens.text.tertiary)
+                                    .child(g.clone()),
+                            );
+                        }
                         last_group = opt.group.clone();
                     }
 

@@ -217,6 +217,7 @@ impl RenderOnce for Titlebar {
             // Leading controls + optional title
             .child(
                 div()
+                    .min_w_0()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -228,24 +229,29 @@ impl RenderOnce for Titlebar {
                         let subtitle = self.subtitle;
                         this.child(
                             drag_region()
+                                .min_w_0()
                                 .flex()
                                 .flex_row()
                                 .items_center()
                                 .gap(px(6.0))
                                 .when_some(doc_icon, |row, icon_name| {
                                     row.child(
-                                        crate::controls::Icon::new(icon_name)
-                                            .size(px(14.0))
-                                            .color(tokens.text.secondary),
+                                        div().flex_shrink_0().child(
+                                            crate::controls::Icon::new(icon_name)
+                                                .size(px(14.0))
+                                                .color(tokens.text.secondary),
+                                        ),
                                     )
                                 })
                                 .child(
                                     div()
+                                        .min_w_0()
                                         .flex()
                                         .flex_col()
                                         .justify_center()
                                         .child(
                                             div()
+                                                .truncate()
                                                 .text_size(tokens.typography.body)
                                                 .line_height(px(16.0))
                                                 .font_weight(FontWeight::SEMIBOLD)
@@ -255,6 +261,7 @@ impl RenderOnce for Titlebar {
                                         .when_some(subtitle, |col, sub| {
                                             col.child(
                                                 div()
+                                                    .truncate()
                                                     .text_size(tokens.typography.caption1)
                                                     .line_height(px(13.0))
                                                     .text_color(tokens.text.tertiary)

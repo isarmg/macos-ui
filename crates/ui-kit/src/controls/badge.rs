@@ -1,12 +1,12 @@
 //! Apple Finder `TagDot` (7-color tag circles with selection-aware halo) and semantic `Badge`.
 
 use gpui::{
-    App, Hsla, IntoElement, ParentElement, PathBuilder, RenderOnce, SharedString, Styled, Window,
-    canvas, div, point, prelude::FluentBuilder, px, rgba,
+    App, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, canvas, div,
+    prelude::FluentBuilder, px, rgba,
 };
 use ui_theme::{ActiveThemeExt, CapsuleMetrics, ControlHeight, PhysicalPixelGrid, RadiusScale};
 
-use crate::surface::continuous_layer;
+use crate::surface::{build_circle_path, continuous_layer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FinderTagColor {
@@ -76,47 +76,17 @@ impl RenderOnce for TagDot {
             canvas(
                 |_, _, _| (),
                 move |bounds, (), window, _| {
-                    const KAPPA: f32 = 0.552_284_8;
                     let scale = window.scale_factor();
                     let w = f32::from(bounds.size.width);
                     let h = f32::from(bounds.size.height);
                     let r = ((w.min(h) * scale).floor().max(2.0) * 0.5) / scale;
                     let cx_p = ((f32::from(bounds.origin.x) + w * 0.5) * scale).round() / scale;
                     let cy_p = ((f32::from(bounds.origin.y) + h * 0.5) * scale).round() / scale;
-                    let trace = |pb: &mut PathBuilder, rad: f32| {
-                        let c = rad * KAPPA;
-                        pb.move_to(point(px(cx_p), px(cy_p - rad)));
-                        pb.cubic_bezier_to(
-                            point(px(cx_p + rad), px(cy_p)),
-                            point(px(cx_p + c), px(cy_p - rad)),
-                            point(px(cx_p + rad), px(cy_p - c)),
-                        );
-                        pb.cubic_bezier_to(
-                            point(px(cx_p), px(cy_p + rad)),
-                            point(px(cx_p + rad), px(cy_p + c)),
-                            point(px(cx_p + c), px(cy_p + rad)),
-                        );
-                        pb.cubic_bezier_to(
-                            point(px(cx_p - rad), px(cy_p)),
-                            point(px(cx_p - c), px(cy_p + rad)),
-                            point(px(cx_p - rad), px(cy_p + c)),
-                        );
-                        pb.cubic_bezier_to(
-                            point(px(cx_p), px(cy_p - rad)),
-                            point(px(cx_p - rad), px(cy_p - c)),
-                            point(px(cx_p - c), px(cy_p - rad)),
-                        );
-                        pb.close();
-                    };
-                    let mut fill_pb = PathBuilder::fill();
-                    trace(&mut fill_pb, r);
-                    if let Ok(path) = fill_pb.build() {
+                    if let Some(path) = build_circle_path(cx_p, cy_p, r, None) {
                         window.paint_path(path, fill);
                     }
                     let rim_r = (r - f32::from(stroke_w) * 0.5).max(0.5);
-                    let mut rim_pb = PathBuilder::stroke(stroke_w);
-                    trace(&mut rim_pb, rim_r);
-                    if let Ok(path) = rim_pb.build() {
+                    if let Some(path) = build_circle_path(cx_p, cy_p, rim_r, Some(stroke_w)) {
                         window.paint_path(path, rim);
                     }
                 },

@@ -9,7 +9,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, PathBuilder, RenderOnce,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, PathBuilder, RenderOnce,
     SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder, px,
 };
 use gpui_base::Selectable;
@@ -124,7 +124,9 @@ impl RenderOnce for PopUpButton {
             .unwrap_or_else(|| self.selected.clone());
 
         let is_dark = tokens.mode.is_dark();
-        let (chevron_bg, chevron_rim, chevron_fg) = if is_active {
+        let (chevron_bg, chevron_rim, chevron_fg) = if self.disabled {
+            (tokens.control.track_well, None, tokens.text.disabled)
+        } else if is_active {
             if is_dark {
                 (
                     tokens.control.accent_tinted_bg,
@@ -185,9 +187,7 @@ impl RenderOnce for PopUpButton {
             );
 
         let top = tokens.glass.platter_bg;
-        let bot = Hsla { a: (top.a * 0.90).max(0.20), ..top };
         let hov_top = tokens.glass.platter_hover_bg;
-        let hov_bot = Hsla { a: (hov_top.a * 0.92).max(0.25), ..hov_top };
 
         let trigger_id = ElementId::Name(format!("{}-trigger", self.id).into());
         let focus_tokens = tokens.clone();
@@ -200,7 +200,6 @@ impl RenderOnce for PopUpButton {
         let min_w_override = self.min_width;
         let build_trigger = move |is_open: bool| {
             let resting_top = if is_open { hov_top } else { top };
-            let resting_bot = if is_open { hov_bot } else { bot };
             gpui_base::Button::new(trigger_id)
                 .disabled(disabled)
                 .open(is_open)
@@ -211,32 +210,44 @@ impl RenderOnce for PopUpButton {
                 .pl(h_pad)
                 .pr(orb_inset)
                 .rounded(radius)
-                .shadow(tokens.glass.platter_shadow.clone())
+                .when(!disabled, |el| el.shadow(tokens.glass.platter_shadow.clone()))
                 .when_some(min_w_override, |el, w| el.min_w(w.max(min_width)))
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_center()
+                .when(min_w_override.is_some(), |el| el.justify_between())
+                .when(min_w_override.is_none(), |el| el.justify_center())
                 .gap(metrics.gap)
                 .font(label_font)
                 .text_size(metrics.text_size)
                 .line_height(metrics.line_height)
                 .text_color(label_fg)
-                .hover(|s| s)
+                .when(!disabled, |el| el.hover(|s| s))
                 .focus_visible(move |s| apply_focus_ring(s, &focus_tokens))
-                .child(interactive_glass_layer(
-                    spec,
-                    resting_top,
-                    resting_bot,
-                    hov_top,
-                    hov_bot,
-                    tokens.glass.platter_bottom_shade,
-                    tokens.glass.platter_outer_rim,
-                    tokens.glass.platter_specular_rim,
-                    tokens.glass.platter_specular_fade,
-                    hairline,
-                    disabled,
-                ))
+                .child(if disabled {
+                    crate::surface::interactive_continuous_layer(
+                        spec,
+                        tokens.control.input_bg_disabled,
+                        tokens.control.input_bg_disabled,
+                        true,
+                        Some((tokens.border.subtle, hairline)),
+                        None,
+                    )
+                } else {
+                    interactive_glass_layer(
+                        spec,
+                        resting_top,
+                        resting_top,
+                        hov_top,
+                        hov_top,
+                        tokens.glass.platter_bottom_shade,
+                        tokens.glass.platter_outer_rim,
+                        tokens.glass.platter_specular_rim,
+                        tokens.glass.platter_specular_fade,
+                        hairline,
+                        false,
+                    )
+                })
                 .when_some(audit, |b, a| b.child(a))
                 .child(label)
                 .child(div().relative().child(chevron_orb))
@@ -262,7 +273,7 @@ impl RenderOnce for PopUpButton {
 
         Popover::new(self.id)
             .menu_style()
-            .anchor(PopoverAnchor::BottomLeft)
+            .anchor(PopoverAnchor::TopLeft)
             .track_focus(&menu_focus)
             .trigger_with(move |is_open, _, _| build_trigger(is_open))
             .content(move |_pop_state, _window, cx| {
@@ -386,15 +397,7 @@ impl RenderOnce for PullDownButton {
         };
 
         let top = tokens.glass.platter_bg;
-        let bot = Hsla {
-            a: (top.a * 0.90).max(0.20),
-            ..top
-        };
         let hov_top = tokens.glass.platter_hover_bg;
-        let hov_bot = Hsla {
-            a: (hov_top.a * 0.92).max(0.25),
-            ..hov_top
-        };
 
         let trigger_id = ElementId::Name(format!("{}-pulldown-trigger", self.id).into());
         let focus_tokens = tokens.clone();
@@ -412,7 +415,6 @@ impl RenderOnce for PullDownButton {
 
         let build_trigger = move |is_open: bool| {
             let resting_top = if is_open { hov_top } else { top };
-            let resting_bot = if is_open { hov_bot } else { bot };
             gpui_base::Button::new(trigger_id)
                 .disabled(disabled)
                 .open(is_open)
@@ -423,7 +425,7 @@ impl RenderOnce for PullDownButton {
                 .pl(h_pad)
                 .pr(grid.snap(px((f32::from(h_pad) * 0.78).max(6.0))))
                 .rounded(radius)
-                .shadow(tokens.glass.platter_shadow.clone())
+                .when(!disabled, |el| el.shadow(tokens.glass.platter_shadow.clone()))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -433,21 +435,32 @@ impl RenderOnce for PullDownButton {
                 .text_size(metrics.text_size)
                 .line_height(metrics.line_height)
                 .text_color(label_fg)
-                .hover(|s| s)
+                .when(!disabled, |el| el.hover(|s| s))
                 .focus_visible(move |s| apply_focus_ring(s, &focus_tokens))
-                .child(interactive_glass_layer(
-                    spec,
-                    resting_top,
-                    resting_bot,
-                    hov_top,
-                    hov_bot,
-                    tokens.glass.platter_bottom_shade,
-                    tokens.glass.platter_outer_rim,
-                    tokens.glass.platter_specular_rim,
-                    tokens.glass.platter_specular_fade,
-                    hairline,
-                    disabled,
-                ))
+                .child(if disabled {
+                    crate::surface::interactive_continuous_layer(
+                        spec,
+                        tokens.control.input_bg_disabled,
+                        tokens.control.input_bg_disabled,
+                        true,
+                        Some((tokens.border.subtle, hairline)),
+                        None,
+                    )
+                } else {
+                    interactive_glass_layer(
+                        spec,
+                        resting_top,
+                        resting_top,
+                        hov_top,
+                        hov_top,
+                        tokens.glass.platter_bottom_shade,
+                        tokens.glass.platter_outer_rim,
+                        tokens.glass.platter_specular_rim,
+                        tokens.glass.platter_specular_fade,
+                        hairline,
+                        false,
+                    )
+                })
                 .when_some(leading_icon, |el, icon| {
                     el.child(div().relative().flex_shrink_0().child(icon))
                 })
@@ -456,7 +469,11 @@ impl RenderOnce for PullDownButton {
                     Icon::new(IconName::ChevronDown)
                         .size(px((f32::from(metrics.icon_size) * 0.74).max(9.0)))
                         .weight(IconWeight::Medium)
-                        .color(label_fg.opacity(0.75)),
+                        .color(if disabled {
+                            tokens.text.disabled
+                        } else {
+                            label_fg.opacity(0.75)
+                        }),
                 )
         };
 
@@ -477,17 +494,46 @@ impl RenderOnce for PullDownButton {
         let min_menu_width = self.min_menu_width;
         let menu_id = self.id.clone();
 
+        fn wrap_entries_with_dismiss(
+            entries: Vec<MenuEntry>,
+            pop_entity: &gpui::Entity<gpui_base::PopoverState>,
+        ) -> Vec<MenuEntry> {
+            entries
+                .into_iter()
+                .map(|entry| match entry {
+                    MenuEntry::Item(mut item) => {
+                        if let Some(sub) = item.submenu.take() {
+                            item.submenu = Some(wrap_entries_with_dismiss(sub, pop_entity));
+                        } else if !item.disabled {
+                            let orig = item.on_select.take();
+                            let pop_close = pop_entity.clone();
+                            item.on_select = Some(Rc::new(move |window, cx| {
+                                pop_close.update(cx, |s, cx| s.dismiss(window, cx));
+                                if let Some(ref handler) = orig {
+                                    handler(window, cx);
+                                }
+                            }));
+                        }
+                        MenuEntry::Item(item)
+                    }
+                    other => other,
+                })
+                .collect()
+        }
+
         Popover::new(self.id)
             .menu_style()
-            .anchor(PopoverAnchor::BottomLeft)
+            .anchor(PopoverAnchor::TopLeft)
             .track_focus(&menu_focus)
             .trigger_with(move |is_open, _, _| build_trigger(is_open))
-            .content(move |_, _, _| {
+            .content(move |_pop_state, _, cx| {
+                let pop_entity = cx.entity().clone();
+                let wrapped = wrap_entries_with_dismiss(entries, &pop_entity);
                 let nav_id = ElementId::Name(format!("{}-pulldown-nav", menu_id).into());
                 MenuList::new()
                     .min_width(min_menu_width)
                     .keyboard_navigation(nav_id, &menu_nav_focus)
-                    .entries(entries)
+                    .entries(wrapped)
             })
             .into_any_element()
     }

@@ -172,7 +172,11 @@ impl RenderOnce for TokenField {
                                 None,
                                 None,
                             ))
-                            .on_click(move |_, window, cx| h(idx, window, cx))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                h(idx, window, cx);
+                            })
                             .child(
                                 canvas(
                                     |_, _, _| (),
@@ -251,6 +255,12 @@ impl RenderOnce for TokenField {
             }
         }
 
+        let is_focused = self
+            .input_state
+            .as_ref()
+            .is_some_and(|st| st.focus_handle(cx).is_focused(window));
+        let (frame_bg, frame_border) =
+            super::input_frame_colors(&theme, false, is_focused, false);
         let click_focus = self.input_state.map(|st| st.focus_handle(cx));
         div()
             .id(self.id)
@@ -266,8 +276,8 @@ impl RenderOnce for TokenField {
             })
             .child(continuous_layer(
                 spec,
-                Some(theme.control.input_bg),
-                Some((theme.control.input_border, hairline)),
+                Some(frame_bg),
+                Some((frame_border, hairline)),
                 None,
             ))
             .child(row)

@@ -43,6 +43,7 @@ type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub struct Button {
     id: ElementId,
     label: SharedString,
+    accessibility_label: Option<SharedString>,
     leading_icon: Option<AnyElement>,
     shortcut_hint: Option<SharedString>,
     variant: ButtonVariant,
@@ -63,6 +64,7 @@ impl Button {
         Self {
             id: id.into(),
             label: label.into(),
+            accessibility_label: None,
             leading_icon: None,
             shortcut_hint: None,
             variant: ButtonVariant::Secondary,
@@ -88,6 +90,7 @@ impl Button {
         Self {
             id: id.into(),
             label: "Help".into(),
+            accessibility_label: Some("Help".into()),
             leading_icon: Some(
                 Icon::new(IconName::Help)
                     .size(px(13.0))
@@ -107,6 +110,12 @@ impl Button {
             focus_handle: None,
             on_click: None,
         }
+    }
+
+    /// Overrides the assistive-technology label independently of the visible button text.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
     }
 
     /// Renders the button as an exact `H × H` Euclidean circle (ideal for circular icon buttons).
@@ -373,22 +382,13 @@ impl RenderOnce for Button {
                     } else {
                         tokens.glass.platter_bg
                     };
-                    let top = base_bg;
-                    let bot = Hsla {
-                        a: (base_bg.a * 0.90).max(0.20),
-                        ..base_bg
-                    };
                     let hov_top = tokens.glass.platter_hover_bg;
-                    let hov_bot = Hsla {
-                        a: (hov_top.a * 0.92).max(0.25),
-                        ..hov_top
-                    };
                     let layer = interactive_glass_layer(
                         corner_spec,
-                        top,
-                        bot,
+                        base_bg,
+                        base_bg,
                         hov_top,
-                        hov_bot,
+                        hov_top,
                         tokens.glass.platter_bottom_shade,
                         tokens.glass.platter_outer_rim,
                         tokens.glass.platter_specular_rim,
@@ -621,10 +621,13 @@ impl RenderOnce for Button {
                 tokens.text.tertiary
             };
 
+        let a11y_label = self
+            .accessibility_label
+            .unwrap_or_else(|| self.label.clone());
         let mut btn = gpui_base::Button::new(self.id)
             .disabled(self.disabled)
             .selected(self.selected || self.open)
-            .accessibility_label(self.label.clone())
+            .accessibility_label(a11y_label)
             .relative()
             .h(height)
             .when(self.circular, |s| s.w(height).flex_shrink_0())
@@ -849,7 +852,103 @@ impl RenderOnce for SplitButton {
                         false,
                     ),
                 ),
-                _ => (
+                ButtonVariant::DestructiveTinted => (
+                    tokens.destructive_ink(),
+                    tokens.control.destructive_tinted_rim,
+                    Vec::new(),
+                    interactive_glass_layer(
+                        corner_spec,
+                        tokens.control.destructive_tinted_bg,
+                        tokens.control.destructive_tinted_bg,
+                        tokens.control.destructive_tinted_hover,
+                        tokens.control.destructive_tinted_hover,
+                        gpui::transparent_black(),
+                        tokens.control.destructive_tinted_rim,
+                        tokens.glass.platter_specular_rim.opacity(0.24),
+                        tokens.glass.platter_specular_fade,
+                        hairline,
+                        false,
+                    ),
+                ),
+                ButtonVariant::Destructive if tokens.mode.is_dark() => (
+                    tokens.destructive_ink(),
+                    tokens.control.destructive_tinted_rim,
+                    Vec::new(),
+                    interactive_glass_layer(
+                        corner_spec,
+                        tokens.control.destructive_tinted_bg,
+                        tokens.control.destructive_tinted_bg,
+                        tokens.control.destructive_tinted_hover,
+                        tokens.control.destructive_tinted_hover,
+                        gpui::transparent_black(),
+                        tokens.control.destructive_tinted_rim,
+                        tokens.glass.platter_specular_rim.opacity(0.24),
+                        tokens.glass.platter_specular_fade,
+                        hairline,
+                        false,
+                    ),
+                ),
+                ButtonVariant::Destructive => (
+                    tokens.text.on_accent,
+                    tokens.text.on_accent.opacity(0.28),
+                    vec![BoxShadow {
+                        color: Hsla::from(rgba(0x00000014)),
+                        offset: point(px(0.0), px(1.0)),
+                        blur_radius: px(1.5),
+                        spread_radius: px(-0.5),
+                        inset: false,
+                    }],
+                    interactive_continuous_layer(
+                        corner_spec,
+                        tokens.control.destructive,
+                        tokens.control.destructive_hover,
+                        false,
+                        Some((tokens.control.destructive.opacity(0.22), hairline)),
+                        None,
+                    ),
+                ),
+                ButtonVariant::Ghost => (
+                    tokens.text.primary,
+                    tokens.border.subtle,
+                    Vec::new(),
+                    interactive_continuous_layer(
+                        corner_spec,
+                        gpui::transparent_black(),
+                        tokens.control.fill_ghost_hover,
+                        false,
+                        None,
+                        None,
+                    ),
+                ),
+                ButtonVariant::Glass => {
+                    let glass_fill = if tokens.reduce_transparency {
+                        tokens.glass.platter_bg
+                    } else {
+                        Hsla {
+                            a: (tokens.glass.platter_bg.a * 0.76).max(0.52),
+                            ..tokens.glass.platter_bg
+                        }
+                    };
+                    (
+                        tokens.text.primary,
+                        tokens.border.hairline,
+                        tokens.glass.platter_shadow.clone(),
+                        interactive_glass_layer(
+                            corner_spec,
+                            glass_fill,
+                            glass_fill,
+                            tokens.glass.platter_hover_bg,
+                            tokens.glass.platter_hover_bg,
+                            tokens.glass.platter_bottom_shade,
+                            tokens.glass.platter_outer_rim,
+                            tokens.glass.platter_specular_rim,
+                            tokens.glass.platter_specular_fade,
+                            hairline,
+                            false,
+                        ),
+                    )
+                }
+                ButtonVariant::Secondary => (
                     tokens.text.primary,
                     tokens.border.hairline,
                     tokens.glass.platter_shadow.clone(),
@@ -871,8 +970,13 @@ impl RenderOnce for SplitButton {
         };
 
         let seg_hover = match self.variant {
-            ButtonVariant::Primary if tokens.mode.is_dark() => tokens.control.accent_tinted_bg,
-            ButtonVariant::Primary => tokens.text.on_accent.opacity(0.12),
+            ButtonVariant::Primary if tokens.mode.is_dark() => tokens.text.primary.opacity(0.08),
+            ButtonVariant::Primary | ButtonVariant::Destructive if !tokens.mode.is_dark() => {
+                tokens.text.on_accent.opacity(0.12)
+            }
+            ButtonVariant::Destructive | ButtonVariant::DestructiveTinted => {
+                tokens.destructive_ink().opacity(0.10)
+            }
             _ => tokens.control.fill_ghost_hover,
         };
         let (label_el, h_pad) =
@@ -1041,7 +1145,8 @@ impl RenderOnce for ArrowButton {
         } else {
             tokens.text.primary
         };
-        let mut btn = Button::new(self.id, self.direction.label(), self.height)
+        let mut btn = Button::new(self.id, "", self.height)
+            .accessibility_label(self.direction.label())
             .secondary()
             .circular(self.circular)
             .disabled(self.disabled)

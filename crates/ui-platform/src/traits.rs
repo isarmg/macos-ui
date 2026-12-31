@@ -14,10 +14,13 @@ use crate::typography::FontStack;
 pub enum WindowControlsPlacement {
     /// macOS: system-rendered traffic lights on the leading (left) edge.
     LeadingNative,
+    /// Self-drawn GPU vector macOS traffic lights on the leading (left) edge
+    /// (unified across macOS ARM, Linux Wayland x64/ARM64, and Windows 11 x64/ARM64).
+    LeadingCustom,
     /// Windows 11: custom-drawn buttons on the trailing (right) edge bound to
     /// `WindowControlArea::{Min, Max, Close}` for native Snap Layouts hit-testing.
     TrailingCustom,
-    /// Linux / Web / headless fallback.
+    /// Headless / generic fallback.
     TrailingNone,
 }
 
@@ -75,6 +78,22 @@ pub trait PlatformAdapter: Send + Sync + 'static {
 
     /// Computes titlebar safe insets for the current window state.
     fn titlebar_insets(&self, is_maximized: bool, is_fullscreen: bool) -> TitlebarInsets;
+
+    /// Preferred GPUI [`WindowBackgroundAppearance`] when opening top-level windows.
+    ///
+    /// Windows 11 and Linux CSD use `Transparent` so the app paints its own pure Hardware G⁴
+    /// outer silhouette; macOS uses `Opaque` (or `Blurred` via `apply_window_material`) because
+    /// `NSWindow` natively owns the macOS continuous corner mask and drop shadow.
+    fn preferred_window_background(&self) -> WindowBackgroundAppearance {
+        WindowBackgroundAppearance::Opaque
+    }
+
+    /// Whether the application should paint client-side G⁴ rounded window corners & outer hairline.
+    /// Returns `true` on Windows 11 (x64/ARM64) and Linux CSD (x64/ARM64), and `false` on macOS
+    /// where `NSWindow` natively supplies system corner rounding and shadows.
+    fn supports_client_rounded_frame(&self) -> bool {
+        false
+    }
 
     /// Applies backdrop material and dark/light window frame styling to `window`.
     fn apply_window_material(

@@ -584,8 +584,10 @@ impl RenderOnce for StorageBar {
         } else {
             1.0
         };
-        let total = self.segments.len();
-        for (idx, seg) in self.segments.iter().enumerate() {
+        let visible_segments: Vec<&StorageSegment> =
+            self.segments.iter().filter(|s| s.fraction > 0.0).collect();
+        let total = visible_segments.len();
+        for (idx, seg) in visible_segments.iter().enumerate() {
             let mut seg_el = div()
                 .relative()
                 .h_full()
@@ -651,11 +653,18 @@ pub struct CapacityBar {
 impl CapacityBar {
     pub fn new(filled: usize, total: usize) -> Self {
         let total = total.max(1);
+        let (warning_at, critical_at) = if total < 3 {
+            (total, total)
+        } else {
+            let w = ((total * 6) / 10).max(1);
+            let c = ((total * 8) / 10).max(w);
+            (w, c)
+        };
         Self {
             filled: filled.min(total),
             total,
-            warning_at: (total * 6) / 10,
-            critical_at: (total * 8) / 10,
+            warning_at,
+            critical_at,
         }
     }
 }

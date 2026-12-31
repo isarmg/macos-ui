@@ -58,7 +58,10 @@ impl RenderOnce for PathBar {
         let icon_color = tokens.text.tertiary;
 
         let mut row = div()
+            .id(ElementId::Name(format!("{}-scroll", self.id).into()))
             .relative()
+            .w_full()
+            .overflow_x_scroll()
             .flex()
             .flex_row()
             .items_center()

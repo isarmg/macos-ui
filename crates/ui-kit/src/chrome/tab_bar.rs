@@ -186,7 +186,7 @@ impl RenderOnce for TabBar {
             .h(bar_h)
             .p(inset)
             .rounded(track_r)
-            .overflow_hidden()
+            .overflow_x_scroll()
             .flex()
             .flex_row()
             .items_center()
@@ -225,8 +225,8 @@ impl RenderOnce for TabBar {
             let close_val = tab.id.clone();
             let on_select = self.on_select.clone();
             let on_close = self.on_close.clone();
-            let row_id = ElementId::Name(format!("{}-tab-{}", self.id, idx).into());
-            let close_id = ElementId::Name(format!("{}-tab-x-{}", self.id, idx).into());
+            let row_id = ElementId::Name(format!("{}-tab-{}", self.id, tab.id).into());
+            let close_id = ElementId::Name(format!("{}-tab-x-{}", self.id, tab.id).into());
             let x_col = tokens.text.tertiary;
             let x_hov_bg = tokens.control.fill_ghost_active;
 
@@ -307,6 +307,9 @@ impl RenderOnce for TabBar {
                                 None,
                                 None,
                             ))
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();
                                 if let Some(ref h) = close_cb {
@@ -356,7 +359,11 @@ impl RenderOnce for TabBar {
                     })
                     .drag_over::<TabDragPayload>(move |style, p, _, _| {
                         if p.bar_id == bar_over && p.from_index != idx {
-                            style.border_l_2().border_color(accent_drop)
+                            if p.from_index < idx {
+                                style.border_r_2().border_color(accent_drop)
+                            } else {
+                                style.border_l_2().border_color(accent_drop)
+                            }
                         } else {
                             style
                         }

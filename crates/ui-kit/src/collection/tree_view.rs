@@ -227,19 +227,54 @@ impl RenderOnce for TreeView {
         let row_h = grid.snap_even(px(26.0));
 
         let rows = flatten_visible_tree(&self.nodes, &self.expanded_ids);
+        let row_count = rows.len();
         let row_ids: Vec<SharedString> = rows.iter().map(|r| r.id.clone()).collect();
+        let parent_map: Rc<std::collections::HashMap<SharedString, Option<SharedString>>> = Rc::new(
+            rows.iter()
+                .map(|r| (r.id.clone(), r.parent_id.clone()))
+                .collect(),
+        );
+        let is_ancestor = |candidate: &str,
+                           target: &str,
+                           parents: &std::collections::HashMap<SharedString, Option<SharedString>>|
+         -> bool {
+            let mut cur = target;
+            for _ in 0..=parents.len() {
+                let Some(Some(parent)) = parents.get(cur) else {
+                    return false;
+                };
+                if parent.as_ref() == candidate {
+                    return true;
+                }
+                cur = parent.as_ref();
+            }
+            false
+        };
         let selected_indices: BTreeSet<usize> = rows
             .iter()
             .enumerate()
             .filter_map(|(i, r)| self.selected_ids.contains(&r.id).then_some(i))
             .collect();
-        let active_idx = selected_indices.iter().next().copied();
+        let first_sel_idx = selected_indices.iter().next().copied();
 
         let anchor_state = window.use_keyed_state(
             ElementId::Name(format!("{}-tree-anchor", self.id).into()),
             cx,
-            |_, _| active_idx,
+            |_, _| first_sel_idx,
         );
+        if anchor_state.read(cx).is_some_and(|a| a >= row_count) {
+            anchor_state.update(cx, |a, _| {
+                *a = if row_count == 0 {
+                    None
+                } else {
+                    first_sel_idx.or(Some(row_count - 1))
+                };
+            });
+        }
+        let active_idx = anchor_state
+            .read(cx)
+            .filter(|&a| a < row_count && selected_indices.contains(&a))
+            .or(first_sel_idx);
         let focus_handle = window
             .use_keyed_state(
                 ElementId::Name(format!("{}-tree-focus", self.id).into()),
@@ -401,6 +436,8 @@ impl RenderOnce for TreeView {
                 };
                 let tree_over = tree_key.clone();
                 let target_over = target_id.clone();
+                let parents_over = parent_map.clone();
+                let parents_drop = parent_map.clone();
                 let drop_accent = tokens.control.accent;
                 let cb_mv = on_mv.clone();
                 row_el = row_el
@@ -409,14 +446,20 @@ impl RenderOnce for TreeView {
                         cx.new(move |_| TreeDragGhostView { label: lbl })
                     })
                     .drag_over::<TreeDragPayload>(move |style, p, _, _| {
-                        if p.tree_id == tree_over && p.node_id != target_over {
+                        if p.tree_id == tree_over
+                            && p.node_id != target_over
+                            && !is_ancestor(p.node_id.as_ref(), target_over.as_ref(), &parents_over)
+                        {
                             style.border_b_2().border_color(drop_accent)
                         } else {
                             style
                         }
                     })
                     .on_drop::<TreeDragPayload>(move |p, window, cx| {
-                        if p.tree_id == tree_key && p.node_id != target_id {
+                        if p.tree_id == tree_key
+                            && p.node_id != target_id
+                            && !is_ancestor(p.node_id.as_ref(), target_id.as_ref(), &parents_drop)
+                        {
                             cb_mv(p.node_id.clone(), target_id.clone(), window, cx);
                         }
                     });
@@ -428,6 +471,8 @@ impl RenderOnce for TreeView {
         let key_rows = rows;
         let key_select = self.on_select;
         let key_toggle = self.on_toggle;
+        let key_anchor = anchor_state;
+        let focus_click = focus_handle.clone();
         let focus_tokens = tokens.clone();
 
         let mut container = div()
@@ -436,6 +481,9 @@ impl RenderOnce for TreeView {
             .relative()
             .w_full()
             .overflow_hidden()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus_click, cx);
+            })
             .when(self.framed, |el| {
                 el.rounded(radius).child(continuous_layer(
                     frame_spec,
@@ -460,6 +508,7 @@ impl RenderOnce for TreeView {
                             )
                         {
                             cx.stop_propagation();
+                            key_anchor.update(cx, |a, _| *a = Some(next));
                             let mut set = BTreeSet::new();
                             set.insert(key_rows[next].id.clone());
                             on_sel(set, window, cx);
@@ -478,6 +527,7 @@ impl RenderOnce for TreeView {
                                 && cur + 1 < key_rows.len()
                                 && let Some(ref on_sel) = key_select
                             {
+                                key_anchor.update(cx, |a, _| *a = Some(cur + 1));
                                 let mut set = BTreeSet::new();
                                 set.insert(key_rows[cur + 1].id.clone());
                                 on_sel(set, window, cx);
@@ -496,6 +546,9 @@ impl RenderOnce for TreeView {
                             } else if let Some(ref pid) = row.parent_id
                                 && let Some(ref on_sel) = key_select
                             {
+                                if let Some(p_idx) = key_rows.iter().position(|r| &r.id == pid) {
+                                    key_anchor.update(cx, |a, _| *a = Some(p_idx));
+                                }
                                 let mut set = BTreeSet::new();
                                 set.insert(pid.clone());
                                 on_sel(set, window, cx);

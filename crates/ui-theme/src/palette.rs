@@ -174,16 +174,30 @@ fn wcag_contrast(fg: Hsla, bg: Hsla) -> f32 {
 /// swatch family from any arbitrary custom brand color (`0xRRGGBBFF`).
 fn custom_accent_swatches(hex_rgba: u32, is_dark: bool) -> (Hsla, Hsla, Hsla, Hsla, Hsla, Hsla, Hsla) {
     let raw = c(hex_rgba | 0xFF);
-    let base = Hsla {
+    let is_achromatic = raw.s < 0.08;
+    let mut base = Hsla {
         h: raw.h,
-        s: raw.s.clamp(0.25, 0.96),
-        l: if is_dark {
-            raw.l.clamp(0.48, 0.62)
+        s: if is_achromatic {
+            raw.s
         } else {
-            raw.l.clamp(0.38, 0.52)
+            raw.s.clamp(0.25, 0.96)
+        },
+        l: if is_dark {
+            raw.l.clamp(0.42, 0.60)
+        } else {
+            raw.l.clamp(0.32, 0.50)
         },
         a: 1.0,
     };
+    // Ensure white ink (`text.on_accent`) maintains readable WCAG contrast on high-luminance
+    // hues (e.g. yellow/lime) by stepping lightness down along the brand hue.
+    let white = c(0xFFFFFFFF);
+    for _ in 0..16 {
+        if wcag_contrast(white, base) >= 4.5 || base.l <= 0.24 {
+            break;
+        }
+        base.l = (base.l - 0.025).max(0.24);
+    }
     let top_hi = Hsla {
         l: (base.l + 0.08).min(0.80),
         ..base
@@ -192,23 +206,29 @@ fn custom_accent_swatches(hex_rgba: u32, is_dark: bool) -> (Hsla, Hsla, Hsla, Hs
         l: if is_dark {
             (base.l + 0.05).min(0.72)
         } else {
-            (base.l - 0.05).max(0.28)
+            (base.l - 0.05).max(0.22)
         },
         ..base
     };
     let active = Hsla {
-        l: (base.l - 0.10).max(0.22),
+        l: (base.l - 0.10).max(0.18),
         ..base
     };
     let selection = if is_dark { active } else { base };
     let sb_tint = base.opacity(if is_dark { 0.22 } else { 0.12 });
-    let surface = if is_dark { c(0x1E1E1EFF) } else { c(0xF6F6F6FF) };
+    // Calibrate against the worst-case surface where tinted badges/items appear
+    // (`#282828` floating sidebar / L1 cards in Dark Mode, `#EFEFEF` subtle surface in Light Mode).
+    let surface = if is_dark { c(0x282828FF) } else { c(0xEFEFEFFF) };
     let effective_bg = surface.blend(sb_tint);
 
     // Deterministically adjust lightness along the brand hue until WCAG AA (>= 4.8:1) is met.
     let mut sb_text = Hsla {
         h: base.h,
-        s: base.s.clamp(0.45, 0.95),
+        s: if is_achromatic {
+            raw.s
+        } else {
+            base.s.clamp(0.45, 0.95)
+        },
         l: if is_dark { 0.68 } else { 0.34 },
         a: 1.0,
     };
@@ -342,7 +362,11 @@ fn light_palette(
         l1_card: c(0xFFFFFFFF),
         l2_elevated: c(0xFFFFFFFF).opacity(l2_alpha),
         l2_inner_highlight: c(0xFFFFFFF0),
-        l2_outer_hairline: c(0x0000001A),
+        l2_outer_hairline: if increased_contrast {
+            c(0x00000066)
+        } else {
+            c(0x0000001A)
+        },
         l2_shadow: vec![
             BoxShadow {
                 color: c(0x00000012),
@@ -1289,6 +1313,8 @@ mod tests {
             AccentColor::custom_hex(0x00C7BE), // Teal
             AccentColor::custom_hex(0x5E5CE6), // Indigo
             AccentColor::custom_hex(0xD4A017), // Gold
+            AccentColor::custom_hex(0xFFE600), // Bright Yellow
+            AccentColor::custom_hex(0x808080), // Neutral Gray (must stay achromatic)
             AccentColor::custom_rgb(16, 185, 129), // Emerald
         ];
         for accent in brands {
@@ -1303,12 +1329,29 @@ mod tests {
                     false,
                     false,
                 );
-                let sb_bg = t.surface.l1_content.blend(t.control.sidebar_selection_bg);
+                let sb_bg = t.surface.l1_card.blend(t.control.sidebar_selection_bg);
                 assert!(
                     contrast(t.control.sidebar_selection_text, sb_bg) >= 4.5,
                     "{mode:?} {accent:?} custom brand sidebar contrast failed"
                 );
+                assert!(
+                    contrast(t.text.on_accent, t.control.accent) >= 4.5,
+                    "{mode:?} {accent:?} custom brand on_accent contrast failed"
+                );
             }
         }
+        // Neutral gray custom accent must remain achromatic (not forced red)
+        let gray_t = resolve_tokens_full(
+            DesignLanguage::Macos27LiquidGlass,
+            AccentColor::custom_hex(0x808080),
+            AppearanceMode::Light,
+            WindowActivity::Active,
+            false,
+            0.45,
+            false,
+            false,
+        );
+        assert!(gray_t.control.accent.s < 0.08);
+        assert!(gray_t.control.sidebar_selection_text.s < 0.08);
     }
 }

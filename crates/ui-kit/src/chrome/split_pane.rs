@@ -122,16 +122,14 @@ impl RenderOnce for SplitPane {
                 canvas(
                     |_, _, _| (),
                     move |bounds, (), window, _| {
-                        if !is_dragging {
-                            return;
-                        }
                         let dm = drag_move.clone();
                         let cb = on_resize.clone();
                         window.on_mouse_event(
                             move |event: &MouseMoveEvent, phase, window, cx| {
-                                if phase != DispatchPhase::Bubble || !*dm.read(cx) {
+                                if phase != DispatchPhase::Capture || !*dm.read(cx) {
                                     return;
                                 }
+                                cx.stop_propagation();
                                 if event.pressed_button != Some(MouseButton::Left) {
                                     dm.update(cx, |d, cx| {
                                         *d = false;
@@ -156,7 +154,7 @@ impl RenderOnce for SplitPane {
                         let du = drag_up.clone();
                         window.on_mouse_event(
                             move |event: &MouseUpEvent, phase, window, cx| {
-                                if phase != DispatchPhase::Bubble
+                                if phase != DispatchPhase::Capture
                                     || event.button != MouseButton::Left
                                 {
                                     return;
@@ -171,6 +169,7 @@ impl RenderOnce for SplitPane {
                                     }
                                 });
                                 if changed {
+                                    cx.stop_propagation();
                                     window.refresh();
                                 }
                             },
@@ -180,14 +179,15 @@ impl RenderOnce for SplitPane {
                 .absolute()
                 .inset_0(),
             )
-            // Leading pane
+            // Leading pane (shrinkable below container width so trailing pane + divider stay reachable)
             .child(
                 div()
                     .relative()
                     .w(clamped_w)
+                    .max_w(gpui::relative(0.82))
                     .h_full()
                     .flex_shrink_0()
-                    .min_w(px(min_w))
+                    .min_w(px(min_w.min(120.0)))
                     .when_some(self.leading, |el, child| el.child(child)),
             )
             // Interactive resize divider (7px comfortable hit zone, 1 physical-pixel hairline)
@@ -333,22 +333,20 @@ impl RenderOnce for MultiSplitPane {
                 canvas(
                     |_, _, _| (),
                     move |bounds, (), window, _| {
-                        if active_div.is_none() {
-                            return;
-                        }
                         let dm = ds_move.clone();
                         let cb = on_resize.clone();
                         let dividers_w = (total.saturating_sub(1) as f32) * 7.0;
                         let total_w = (f32::from(bounds.size.width) - dividers_w).max(1.0);
                         window.on_mouse_event(
                             move |event: &MouseMoveEvent, phase, window, cx| {
-                                if phase != DispatchPhase::Bubble {
+                                if phase != DispatchPhase::Capture {
                                     return;
                                 }
                                 let Some((div_idx, start_x, start_ratios)) = dm.read(cx).clone()
                                 else {
                                     return;
                                 };
+                                cx.stop_propagation();
                                 if event.pressed_button != Some(MouseButton::Left) {
                                     dm.update(cx, |s, cx| {
                                         *s = None;
@@ -372,10 +370,11 @@ impl RenderOnce for MultiSplitPane {
                         let du = ds_up.clone();
                         window.on_mouse_event(
                             move |event: &MouseUpEvent, phase, window, cx| {
-                                if phase == DispatchPhase::Bubble
+                                if phase == DispatchPhase::Capture
                                     && event.button == MouseButton::Left
                                     && du.read(cx).is_some()
                                 {
+                                    cx.stop_propagation();
                                     du.update(cx, |s, cx| {
                                         *s = None;
                                         cx.notify();

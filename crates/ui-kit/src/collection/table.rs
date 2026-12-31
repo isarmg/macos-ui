@@ -288,6 +288,7 @@ fn build_table_row(
     let hover_bg = tokens.control.selection_hover_bg;
     let clickable = on_select.is_some() || on_multi_select.is_some();
 
+    let hairline = PhysicalPixelGrid::from_window(window).hairline();
     let mut row_el = div()
         .id(row_id)
         .h(row_h)
@@ -299,6 +300,11 @@ fn build_table_row(
         .when(is_sel, |r| {
             r.bg(tokens.control.selection_bg)
                 .text_color(tokens.control.selection_text)
+                .when(tokens.mode.is_dark(), |dr| {
+                    dr.border_t(hairline)
+                        .border_b(hairline)
+                        .border_color(tokens.control.accent_tinted_rim)
+                })
         })
         .when(!is_sel && row_idx % 2 == 1, |r| r.bg(zebra_bg))
         .when(!is_sel && clickable, move |r| {
@@ -531,12 +537,22 @@ impl RenderOnce for TableView {
         }
 
         let row_count = self.rows.len();
+        if anchor_state.read(cx).is_some_and(|a| a >= row_count) {
+            anchor_state.update(cx, |a, _| {
+                *a = if row_count == 0 {
+                    None
+                } else {
+                    Some(row_count - 1)
+                };
+            });
+        }
         let multi_mode = self.on_multi_select.is_some();
-        let selected_index = self.selected_index;
+        let selected_index = self.selected_index.filter(|&i| i < row_count);
         let nav_current = if multi_mode {
             anchor_state
                 .read(cx)
-                .or_else(|| self.selected_indices.iter().next().copied())
+                .filter(|&a| a < row_count)
+                .or_else(|| self.selected_indices.iter().next_back().copied().filter(|&i| i < row_count))
                 .or(selected_index)
         } else {
             selected_index
@@ -611,7 +627,10 @@ impl RenderOnce for TableView {
                 .w_full()
                 .h(body_h)
                 .child(ul)
-                .child(OverlayScrollbar::vertical(&base_scroll))
+                .child(
+                    OverlayScrollbar::vertical(&base_scroll)
+                        .id(ElementId::Name(format!("{}-tbl-scrollbar", self.id).into())),
+                )
                 .into_any_element()
         } else {
             let mut body = div().w_full().flex().flex_col();
@@ -646,11 +665,11 @@ impl RenderOnce for TableView {
         let key_anchor = anchor_state;
         let key_scroll = scroll_handle.clone();
         let has_virtual = self.max_height.is_some();
-        let is_dragging_col = drag_state.read(cx).dragging.is_some();
         let ds_move = drag_state.clone();
         let ds_up = drag_state;
         let on_resize = self.on_column_resize;
         let col_mins: Vec<f32> = self.columns.iter().map(|c| f32::from(c.min_width)).collect();
+        let focus_click = focus_handle.clone();
         let focus_tokens = tokens.clone();
 
         div()
@@ -660,25 +679,26 @@ impl RenderOnce for TableView {
             .w_full()
             .rounded(radius)
             .overflow_hidden()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus_click, cx);
+            })
             .focus_visible(move |s| apply_focus_ring(s, &focus_tokens))
             .child(
                 canvas(
                     |_, _, _| (),
                     move |_bounds, (), window, _| {
-                        if !is_dragging_col {
-                            return;
-                        }
                         let dm = ds_move.clone();
                         let cb = on_resize.clone();
                         let mins = col_mins.clone();
                         window.on_mouse_event(
                             move |ev: &MouseMoveEvent, phase, window, cx| {
-                                if phase != DispatchPhase::Bubble {
+                                if phase != DispatchPhase::Capture {
                                     return;
                                 }
                                 let Some((col_idx, start_x, start_w)) = dm.read(cx).dragging else {
                                     return;
                                 };
+                                cx.stop_propagation();
                                 if ev.pressed_button != Some(MouseButton::Left) {
                                     dm.update(cx, |s, cx| {
                                         s.dragging = None;
@@ -689,8 +709,14 @@ impl RenderOnce for TableView {
                                 }
                                 if let Some(ref resize_h) = cb {
                                     let delta = f32::from(ev.position.x) - start_x;
-                                    let min_w = mins.get(col_idx).copied().unwrap_or(48.0);
-                                    let next_w = (start_w + delta).clamp(min_w, 640.0);
+                                    let raw_min = mins.get(col_idx).copied().unwrap_or(48.0);
+                                    let min_w = if raw_min.is_finite() {
+                                        raw_min.max(24.0)
+                                    } else {
+                                        48.0
+                                    };
+                                    let max_w = 640.0_f32.max(min_w).max(start_w);
+                                    let next_w = (start_w + delta).clamp(min_w, max_w);
                                     resize_h(col_idx, px(next_w), window, cx);
                                 }
                             },
@@ -698,10 +724,11 @@ impl RenderOnce for TableView {
                         let du = ds_up.clone();
                         window.on_mouse_event(
                             move |ev: &MouseUpEvent, phase, window, cx| {
-                                if phase == DispatchPhase::Bubble
+                                if phase == DispatchPhase::Capture
                                     && ev.button == MouseButton::Left
                                     && du.read(cx).dragging.is_some()
                                 {
+                                    cx.stop_propagation();
                                     du.update(cx, |s, cx| {
                                         s.dragging = None;
                                         cx.notify();
@@ -716,6 +743,9 @@ impl RenderOnce for TableView {
                 .inset_0(),
             )
             .on_key_down(move |ev: &KeyDownEvent, window, cx| {
+                if key_select.is_none() && key_multi.is_none() {
+                    return;
+                }
                 if let Some(next) = next_nav_index(nav_current, row_count, ev.keystroke.key.as_str())
                 {
                     cx.stop_propagation();

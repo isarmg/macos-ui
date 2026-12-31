@@ -25,8 +25,9 @@ pub use chrome::{
     MacWindowFrame, MultiSplitPane, OverlayScrollbar, OverlayScrollbarAxis, OverlayScrollbarMode,
     OverlayScrollbarPlacement, Sidebar, SidebarGroup, SidebarItem, SidebarStyle, SidebarTreeNode,
     SplitPane, TabBar, TabBarItem, Titlebar, TitlebarStyle, ToolbarGroup, TrafficLights,
-    UtilityPanel, WindowControlsStyle, WindowShell, adjust_pane_ratios, open_mac_window,
-    reorder_slice,
+    UtilityPanel, WindowControlsStyle, WindowShell, adjust_pane_ratios, drag_spacer,
+    effective_window_outer_radius, open_mac_window, outer_window_border_stroke, reorder_slice,
+    sync_window_custom_frame,
 };
 pub use collection::{
     Breadcrumb, BreadcrumbItem, ListItem, Pagination, PathBar, TableCellRenderer, TableColumn,

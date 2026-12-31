@@ -20,7 +20,7 @@ license = "MIT OR Apache-2.0"
 # 100% of our Apple HIG design system while reusing gpui-base (IME, focus, popover, a11y).
 gpui = { version = "=0.3.0" }
 gpui-base = { version = "1.1.0", default-features = false, features = ["gpui-pre"] }
-gpui-kit = { version = "1.1.0", default-features = false, features = ["gpui-pre", "x11"] }
+gpui-kit = { version = "1.1.0", default-features = false, features = ["gpui-pre"] }
 
 # Platform interop
 raw-window-handle = "0.6"

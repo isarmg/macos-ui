@@ -6,7 +6,7 @@
 //! dual-corner 135°/315° specular rim, and restrained 180ms reveal motion.
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, BorrowAppContext, ElementId, FocusHandle, Focusable,
+    Animation, AnimationExt, AnyElement, App, ElementId, FocusHandle, Focusable,
     FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
     Styled, Window, div, prelude::FluentBuilder, px,
 };
@@ -292,26 +292,50 @@ impl RenderOnce for Modal {
             .clone();
         let focus_on_open = self.initial_focus.unwrap_or_else(|| dialog_focus.clone());
         let layer_id: SharedString = format!("modal-{}", self.id).into();
+        let overlay_guard = window.use_keyed_state(
+            ElementId::Name(format!("{}-overlay-guard", self.id).into()),
+            cx,
+            |_, _| None::<super::layer_stack::OverlayGuard>,
+        );
+
+        let is_open_now = self.handle.is_open();
+        if is_open_now && overlay_guard.read(cx).is_none() {
+            if let Some(stack) = cx.try_global::<super::layer_stack::OverlayStack>() {
+                let guard = stack.acquire(layer_id.clone());
+                overlay_guard.update(cx, |slot, _| *slot = Some(guard));
+            }
+        } else if !is_open_now && overlay_guard.read(cx).is_some() {
+            overlay_guard.update(cx, |slot, _| *slot = None);
+        }
+
+        let (stack_index, is_topmost) = cx
+            .try_global::<super::layer_stack::OverlayStack>()
+            .map(|s| (s.index_of(&layer_id).unwrap_or(0), s.is_topmost(&layer_id)))
+            .unwrap_or((0, true));
+
+        let guard_for_change = overlay_guard.clone();
+        let layer_id_for_change = layer_id.clone();
+        let layer_id_for_cancel = layer_id;
 
         gpui_base::Dialog::new(cx)
             .handle(self.handle)
+            .stacked_layer(stack_index, stack_index, is_topmost)
             .focus_handle(dialog_focus)
+            .on_cancel(move |_, _, cx| {
+                cx.try_global::<super::layer_stack::OverlayStack>()
+                    .is_none_or(|s| s.is_topmost(&layer_id_for_cancel))
+            })
             .on_open_change(move |open, _, window, cx| {
                 if open {
-                    if cx.try_global::<super::layer_stack::OverlayStack>().is_some() {
-                        cx.update_global::<super::layer_stack::OverlayStack, _>(|s, _| {
-                            s.push(layer_id.clone())
-                        });
+                    if let Some(stack) = cx.try_global::<super::layer_stack::OverlayStack>() {
+                        let guard = stack.acquire(layer_id_for_change.clone());
+                        guard_for_change.update(cx, |slot, _| *slot = Some(guard));
                     }
                     let current = window.focused(cx);
                     previous.update(cx, |slot, _| *slot = current);
                     window.focus(&focus_on_open, cx);
                 } else {
-                    if cx.try_global::<super::layer_stack::OverlayStack>().is_some() {
-                        cx.update_global::<super::layer_stack::OverlayStack, _>(|s, _| {
-                            s.remove(&layer_id)
-                        });
-                    }
+                    guard_for_change.update(cx, |slot, _| *slot = None);
                     if let Some(handle) = previous.update(cx, |slot, _| slot.take()) {
                         window.focus(&handle, cx);
                     } else {

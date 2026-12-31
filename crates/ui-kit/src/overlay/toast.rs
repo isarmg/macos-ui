@@ -210,7 +210,11 @@ impl RenderOnce for ToastBanner {
                         None,
                         None,
                     ))
-                    .on_click(move |_, window, cx| on_dismiss(window, cx))
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        on_dismiss(window, cx);
+                    })
                     .child(
                         div()
                             .relative()
@@ -246,7 +250,14 @@ impl RenderOnce for ToastBanner {
                 } else {
                     btn.secondary()
                 };
-                actions_row = actions_row.child(btn.on_click(move |_, w, cx| cb(w, cx)));
+                actions_row = actions_row.child(
+                    div()
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(btn.on_click(move |_, w, cx| {
+                            cx.stop_propagation();
+                            cb(w, cx);
+                        })),
+                );
             }
             content = content.child(actions_row);
         }
@@ -401,7 +412,7 @@ impl RenderOnce for NotificationStack {
             .id(expand_id)
             .relative()
             .w_full()
-            .pb(px(10.0))
+            .pb(px(16.0))
             .cursor_pointer()
             .on_click(move |_, window, cx| {
                 toggle_state.update(cx, |e, cx| {
@@ -416,7 +427,7 @@ impl RenderOnce for NotificationStack {
                     .absolute()
                     .left(px(10.0))
                     .right(px(10.0))
-                    .bottom(px(2.0))
+                    .bottom(px(6.0))
                     .h(px(22.0))
                     .child(liquid_glass_layer(
                         spec,
@@ -433,7 +444,7 @@ impl RenderOnce for NotificationStack {
                 div()
                     .absolute()
                     .right(px(16.0))
-                    .bottom(px(4.0))
+                    .bottom(px(0.0))
                     .px(px(8.0))
                     .py(px(2.0))
                     .rounded(px(9.0))

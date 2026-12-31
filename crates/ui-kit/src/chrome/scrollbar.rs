@@ -24,9 +24,10 @@ pub struct OverlayScrollbar<H: ScrollbarHandle + Clone> {
 }
 
 impl<H: ScrollbarHandle + Clone> OverlayScrollbar<H> {
+    #[track_caller]
     pub fn vertical(handle: &H) -> Self {
         Self {
-            id: None,
+            id: Some(ElementId::CodeLocation(*std::panic::Location::caller())),
             handle: handle.clone(),
             axis: ScrollbarAxis::Vertical,
             mode: ScrollbarMode::Scrolling,
@@ -34,9 +35,10 @@ impl<H: ScrollbarHandle + Clone> OverlayScrollbar<H> {
         }
     }
 
+    #[track_caller]
     pub fn horizontal(handle: &H) -> Self {
         Self {
-            id: None,
+            id: Some(ElementId::CodeLocation(*std::panic::Location::caller())),
             handle: handle.clone(),
             axis: ScrollbarAxis::Horizontal,
             mode: ScrollbarMode::Scrolling,
@@ -44,9 +46,10 @@ impl<H: ScrollbarHandle + Clone> OverlayScrollbar<H> {
         }
     }
 
+    #[track_caller]
     pub fn both(handle: &H) -> Self {
         Self {
-            id: None,
+            id: Some(ElementId::CodeLocation(*std::panic::Location::caller())),
             handle: handle.clone(),
             axis: ScrollbarAxis::Both,
             mode: ScrollbarMode::Scrolling,

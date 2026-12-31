@@ -215,7 +215,7 @@ impl ContinuousCornerSpec {
     /// by offsetting the centerline inward by `stroke_width / 2` along the exact curve normal.
     pub fn build_stroke_path(self, bounds: Bounds<Pixels>, stroke_width: Pixels) -> Option<Path> {
         let sw = f32::from(stroke_width) as f64;
-        if sw <= 0.0 {
+        if !sw.is_finite() || sw <= 0.0 {
             return None;
         }
         let mut builder = PathBuilder::stroke(stroke_width);
@@ -233,7 +233,7 @@ impl ContinuousCornerSpec {
     ) -> Option<Path> {
         let sw = f32::from(stroke_width) as f64;
         let ei = f32::from(extra_inset) as f64;
-        if sw <= 0.0 {
+        if !sw.is_finite() || sw <= 0.0 || !ei.is_finite() {
             return None;
         }
         let mut builder = PathBuilder::stroke(stroke_width);

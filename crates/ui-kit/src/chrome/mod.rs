@@ -23,4 +23,7 @@ pub use tab_bar::{TabBar, TabBarItem, reorder_slice};
 pub use titlebar::{Titlebar, TitlebarStyle, ToolbarGroup, WindowControlsStyle};
 pub use traffic_lights::TrafficLights;
 pub use utility_panel::UtilityPanel;
-pub use window_shell::{MacWindowConfig, MacWindowFrame, WindowShell, open_mac_window};
+pub use window_shell::{
+    MacWindowConfig, MacWindowFrame, WindowShell, drag_spacer, effective_window_outer_radius,
+    open_mac_window, outer_window_border_stroke, sync_window_custom_frame,
+};

@@ -30,17 +30,18 @@ pub(crate) fn next_nav_index(current: Option<usize>, count: usize, key: &str) ->
     if count == 0 {
         return None;
     }
+    let last = count - 1;
     match key {
         "down" => Some(match current {
-            Some(i) => (i + 1).min(count - 1),
+            Some(i) => i.min(last).saturating_add(1).min(last),
             None => 0,
         }),
         "up" => Some(match current {
-            Some(i) => i.saturating_sub(1),
-            None => count - 1,
+            Some(i) => i.min(last).saturating_sub(1),
+            None => last,
         }),
         "home" => Some(0),
-        "end" => Some(count - 1),
+        "end" => Some(last),
         _ => None,
     }
 }
@@ -144,6 +145,7 @@ impl RenderOnce for VirtualList {
 
         let render_row = self.render_row;
         let selected_index = self.selected_index;
+        let nav_current = selected_index.or_else(|| self.selected_indices.iter().next_back().copied());
         let selected_indices = self.selected_indices;
         let item_count = self.item_count;
 
@@ -164,6 +166,7 @@ impl RenderOnce for VirtualList {
 
         let key_select = self.on_select.clone();
         let key_handle = handle.clone();
+        let focus_click = focus_handle.clone();
         let focus_tokens = tokens.clone();
 
         let mut container = div()
@@ -173,6 +176,9 @@ impl RenderOnce for VirtualList {
             .w_full()
             .h(self.height)
             .overflow_hidden()
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus_click, cx);
+            })
             .when(self.framed, |el| {
                 el.rounded(radius)
                     .child(continuous_layer(
@@ -186,7 +192,7 @@ impl RenderOnce for VirtualList {
             .on_key_down(move |ev: &KeyDownEvent, window, cx| {
                 if let Some(ref handler) = key_select
                     && let Some(next) =
-                        next_nav_index(selected_index, item_count, ev.keystroke.key.as_str())
+                        next_nav_index(nav_current, item_count, ev.keystroke.key.as_str())
                 {
                     cx.stop_propagation();
                     key_handle.scroll_to_item(next, gpui::ScrollStrategy::Nearest);
@@ -194,7 +200,10 @@ impl RenderOnce for VirtualList {
                 }
             })
             .child(div().relative().size_full().child(list))
-            .child(OverlayScrollbar::vertical(&base_scroll));
+            .child(
+                OverlayScrollbar::vertical(&base_scroll)
+                    .id(ElementId::Name(format!("{}-vl-scrollbar", self.id).into())),
+            );
 
         if self.framed {
             container = container.child(continuous_layer(
@@ -223,6 +232,8 @@ mod tests {
         assert_eq!(next_nav_index(Some(3), 5, "up"), Some(2));
         assert_eq!(next_nav_index(Some(3), 5, "home"), Some(0));
         assert_eq!(next_nav_index(Some(1), 5, "end"), Some(4));
+        assert_eq!(next_nav_index(Some(18), 5, "up"), Some(3));
+        assert_eq!(next_nav_index(Some(usize::MAX), 5, "down"), Some(4));
         assert_eq!(next_nav_index(Some(1), 5, "enter"), None);
     }
 }

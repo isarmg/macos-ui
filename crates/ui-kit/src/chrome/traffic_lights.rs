@@ -17,15 +17,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    App, Hitbox, HitboxBehavior, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Path, PathBuilder, Pixels, RenderOnce, StatefulInteractiveElement, Styled, Window,
-    WindowControlArea, canvas, div, point, px,
+    App, ElementId, Hitbox, HitboxBehavior, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, PathBuilder, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
+    Styled, Window, WindowControlArea, canvas, div, point, prelude::FluentBuilder, px,
 };
 use ui_platform::PlatformContext;
 use ui_theme::{ActiveThemeExt, PhysicalPixelGrid};
 
-/// Exact 4-quadrant cubic Bézier circle constant (`4/3 * (sqrt(2) - 1)`), max radial error < 0.00027 * r.
-const CIRCLE_KAPPA: f32 = 0.552_284_8;
+use crate::surface::build_circle_path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TrafficLightKind {
@@ -34,9 +33,16 @@ enum TrafficLightKind {
     Zoom,
 }
 
+type TrafficLightAction = Rc<dyn Fn(&mut Window, &mut App)>;
+
 #[derive(IntoElement)]
 pub struct TrafficLights {
+    scope_id: SharedString,
     control_size: crate::controls::ControlSize,
+    window_controls: bool,
+    on_close: Option<TrafficLightAction>,
+    on_minimize: Option<TrafficLightAction>,
+    on_zoom: Option<TrafficLightAction>,
 }
 
 impl Default for TrafficLights {
@@ -48,8 +54,20 @@ impl Default for TrafficLights {
 impl TrafficLights {
     pub fn new() -> Self {
         Self {
+            scope_id: SharedString::from("macos-traffic-lights"),
             control_size: crate::controls::ControlSize::Regular,
+            window_controls: true,
+            on_close: None,
+            on_minimize: None,
+            on_zoom: None,
         }
+    }
+
+    /// Scopes all orb `ElementId`s and group-hover names so multiple `TrafficLights` instances
+    /// (e.g. a host window titlebar and an in-window `UtilityPanel`) never collide.
+    pub fn id(mut self, id: impl Into<SharedString>) -> Self {
+        self.scope_id = id.into();
+        self
     }
 
     /// Adjusts orb diameter (e.g. `ControlSize::Small` for compact 10pt Utility Panel orbs).
@@ -57,40 +75,29 @@ impl TrafficLights {
         self.control_size = size;
         self
     }
-}
 
-fn build_circle_path(cx: f32, cy: f32, r: f32, stroke: Option<Pixels>) -> Option<Path> {
-    if r <= 0.1 {
-        return None;
+    /// Controls whether the orbs bind OS `WindowControlArea` and default host window actions
+    /// (`remove_window`, `minimize_window`, `toggle_maximize`). Set to `false` for in-window
+    /// panels or previews.
+    pub fn window_controls(mut self, enabled: bool) -> Self {
+        self.window_controls = enabled;
+        self
     }
-    let c = r * CIRCLE_KAPPA;
-    let mut pb = match stroke {
-        Some(sw) => PathBuilder::stroke(sw),
-        None => PathBuilder::fill(),
-    };
-    pb.move_to(point(px(cx), px(cy - r)));
-    pb.cubic_bezier_to(
-        point(px(cx + r), px(cy)),
-        point(px(cx + c), px(cy - r)),
-        point(px(cx + r), px(cy - c)),
-    );
-    pb.cubic_bezier_to(
-        point(px(cx), px(cy + r)),
-        point(px(cx + r), px(cy + c)),
-        point(px(cx + c), px(cy + r)),
-    );
-    pb.cubic_bezier_to(
-        point(px(cx - r), px(cy)),
-        point(px(cx - c), px(cy + r)),
-        point(px(cx - r), px(cy + c)),
-    );
-    pb.cubic_bezier_to(
-        point(px(cx), px(cy - r)),
-        point(px(cx - r), px(cy - c)),
-        point(px(cx - c), px(cy - r)),
-    );
-    pb.close();
-    pb.build().ok()
+
+    pub fn on_close(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_close = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn on_minimize(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_minimize = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn on_zoom(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_zoom = Some(Rc::new(handler));
+        self
+    }
 }
 
 impl RenderOnce for TrafficLights {
@@ -105,14 +112,19 @@ impl RenderOnce for TrafficLights {
         let pad_l = grid.snap(px(12.0));
         let pad_r = grid.snap(px(10.0));
 
-        let group_name = "macos-traffic-lights";
+        let group_name = self.scope_id.clone();
+        let group_id = ElementId::Name(format!("{}-group", self.scope_id).into());
+        let close_id = ElementId::Name(format!("{}-close", self.scope_id).into());
+        let min_id = ElementId::Name(format!("{}-minimize", self.scope_id).into());
+        let zoom_id = ElementId::Name(format!("{}-zoom", self.scope_id).into());
         let group_hitbox: Rc<RefCell<Option<Hitbox>>> = Rc::new(RefCell::new(None));
         let group_hb_writer = group_hitbox.clone();
+        let window_controls = self.window_controls;
 
         div()
-            .id("macos-traffic-lights-group")
+            .id(group_id)
             .relative()
-            .group(group_name)
+            .group(group_name.clone())
             .flex()
             .flex_row()
             .items_center()
@@ -136,9 +148,11 @@ impl RenderOnce for TrafficLights {
                 .inset_0(),
             )
             .child(render_orb(
-                "tl-close",
+                close_id,
                 TrafficLightKind::Close,
-                WindowControlArea::Close,
+                window_controls.then_some(WindowControlArea::Close),
+                window_controls,
+                self.on_close,
                 is_active,
                 tl.close_bg,
                 tl.close_border,
@@ -147,13 +161,15 @@ impl RenderOnce for TrafficLights {
                 tl.inactive_border,
                 orb_d,
                 stroke_w,
-                group_name,
+                group_name.clone(),
                 group_hitbox.clone(),
             ))
             .child(render_orb(
-                "tl-minimize",
+                min_id,
                 TrafficLightKind::Minimize,
-                WindowControlArea::Min,
+                window_controls.then_some(WindowControlArea::Min),
+                window_controls,
+                self.on_minimize,
                 is_active,
                 tl.minimize_bg,
                 tl.minimize_border,
@@ -162,13 +178,15 @@ impl RenderOnce for TrafficLights {
                 tl.inactive_border,
                 orb_d,
                 stroke_w,
-                group_name,
+                group_name.clone(),
                 group_hitbox.clone(),
             ))
             .child(render_orb(
-                "tl-zoom",
+                zoom_id,
                 TrafficLightKind::Zoom,
-                WindowControlArea::Max,
+                window_controls.then_some(WindowControlArea::Max),
+                window_controls,
+                self.on_zoom,
                 is_active,
                 tl.zoom_bg,
                 tl.zoom_border,
@@ -185,9 +203,11 @@ impl RenderOnce for TrafficLights {
 
 #[allow(clippy::too_many_arguments)]
 fn render_orb(
-    id: &'static str,
+    id: ElementId,
     kind: TrafficLightKind,
-    control_area: WindowControlArea,
+    control_area: Option<WindowControlArea>,
+    window_controls: bool,
+    custom_action: Option<TrafficLightAction>,
     is_active: bool,
     active_bg: Hsla,
     active_border: Hsla,
@@ -196,7 +216,7 @@ fn render_orb(
     inactive_border: Hsla,
     orb_d: Pixels,
     hairline: Pixels,
-    group_name: &'static str,
+    group_name: SharedString,
     group_hitbox: Rc<RefCell<Option<Hitbox>>>,
 ) -> impl IntoElement {
     div()
@@ -205,15 +225,22 @@ fn render_orb(
         .w(orb_d)
         .h(orb_d)
         .flex_shrink_0()
-        .window_control_area(control_area)
+        .when_some(control_area, |el, area| el.window_control_area(area))
         // Keep GPUI hover/active repaint tracking engaged
         .group_hover(group_name, |s| s)
         .active(|s| s.opacity(0.82))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, cx| match kind {
-            TrafficLightKind::Close => window.remove_window(),
-            TrafficLightKind::Minimize => window.minimize_window(),
-            TrafficLightKind::Zoom => PlatformContext::global(cx).toggle_maximize(window),
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            if let Some(ref handler) = custom_action {
+                handler(window, cx);
+            } else if window_controls {
+                match kind {
+                    TrafficLightKind::Close => window.remove_window(),
+                    TrafficLightKind::Minimize => window.minimize_window(),
+                    TrafficLightKind::Zoom => PlatformContext::global(cx).toggle_maximize(window),
+                }
+            }
         })
         .child(
             canvas(

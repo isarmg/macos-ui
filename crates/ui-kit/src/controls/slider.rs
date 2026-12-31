@@ -184,9 +184,9 @@ impl RenderOnce for Slider {
         let focus_state = window.use_keyed_state(
             ElementId::Name(format!("{}-focus", self.id).into()),
             cx,
-            |_, cx| cx.focus_handle(),
+            |_, cx| cx.focus_handle().tab_stop(true),
         );
-        let focus_handle = focus_state.read(cx).clone();
+        let focus_handle = focus_state.read(cx).clone().tab_stop(!disabled);
         let focus_down = focus_handle.clone();
         let focus_tokens = tokens.clone();
 
@@ -297,14 +297,11 @@ impl RenderOnce for Slider {
                                     bounds_for_canvas.set(Some(bounds));
                                 },
                                 move |bounds, (), window, _| {
-                                    if !is_dragging {
-                                        return;
-                                    }
                                     let dm = drag_move.clone();
                                     let cb = cb_move.clone();
                                     window.on_mouse_event(
                                         move |event: &MouseMoveEvent, phase, window, cx| {
-                                            if phase != DispatchPhase::Bubble || !*dm.read(cx) {
+                                            if phase != DispatchPhase::Capture || !*dm.read(cx) {
                                                 return;
                                             }
                                             if event.pressed_button != Some(MouseButton::Left) {
@@ -329,7 +326,7 @@ impl RenderOnce for Slider {
                                     let du = drag_up.clone();
                                     window.on_mouse_event(
                                         move |event: &MouseUpEvent, phase, window, cx| {
-                                            if phase != DispatchPhase::Bubble
+                                            if phase != DispatchPhase::Capture
                                                 || event.button != MouseButton::Left
                                             {
                                                 return;
@@ -420,6 +417,7 @@ impl RenderOnce for Slider {
                         )
                         .when(!disabled, |el| {
                             el.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                                cx.stop_propagation();
                                 window.focus(&focus_down, cx);
                                 drag_down.update(cx, |d, cx| {
                                     if !*d {
@@ -452,8 +450,8 @@ impl RenderOnce for Slider {
                                     }
                                 };
                                 let next = match event.keystroke.key.as_str() {
-                                    "left" | "down" => Some((value - step).clamp(0.0, 1.0)),
-                                    "right" | "up" => Some((value + step).clamp(0.0, 1.0)),
+                                    "left" | "down" => Some(snap_ticks((value - step).clamp(0.0, 1.0), tick_count)),
+                                    "right" | "up" => Some(snap_ticks((value + step).clamp(0.0, 1.0), tick_count)),
                                     "home" => Some(0.0),
                                     "end" => Some(1.0),
                                     _ => None,
@@ -466,6 +464,28 @@ impl RenderOnce for Slider {
                                     }
                                 }
                             })
+                        })
+                        .when_some(tick_count, |el, count| {
+                            let tick_color = if tokens.mode.is_dark() {
+                                gpui::Hsla::from(gpui::rgba(0xEBEBF540))
+                            } else {
+                                gpui::Hsla::from(gpui::rgba(0x3C3C4338))
+                            };
+                            let tick_d = grid.snap_even(px(4.0));
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .right(px(0.0))
+                                    .py(px(thumb_h * 0.5 - 2.0))
+                                    .flex()
+                                    .flex_col()
+                                    .justify_between()
+                                    .children((0..count).map(move |_| {
+                                        div().w(tick_d).h(tick_d).rounded(tick_d * 0.5).bg(tick_color)
+                                    })),
+                            )
                         }),
                 )
                 .when_some(self.label, |col, label| {
@@ -541,14 +561,11 @@ impl RenderOnce for Slider {
                                 bounds_for_canvas.set(Some(bounds));
                             },
                             move |bounds, (), window, _| {
-                                if !is_dragging {
-                                    return;
-                                }
                                 let dm = drag_move.clone();
                                 let cb = cb_move.clone();
                                 window.on_mouse_event(
                                     move |event: &MouseMoveEvent, phase, window, cx| {
-                                        if phase != DispatchPhase::Bubble || !*dm.read(cx) {
+                                        if phase != DispatchPhase::Capture || !*dm.read(cx) {
                                             return;
                                         }
                                         if event.pressed_button != Some(MouseButton::Left) {
@@ -573,7 +590,7 @@ impl RenderOnce for Slider {
                                 let du = drag_up.clone();
                                 window.on_mouse_event(
                                     move |event: &MouseUpEvent, phase, window, cx| {
-                                        if phase != DispatchPhase::Bubble
+                                        if phase != DispatchPhase::Capture
                                             || event.button != MouseButton::Left
                                         {
                                             return;
@@ -664,6 +681,7 @@ impl RenderOnce for Slider {
                     )
                     .when(!disabled, |el| {
                         el.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                            cx.stop_propagation();
                             window.focus(&focus_down, cx);
                             drag_down.update(cx, |d, cx| {
                                 if !*d {
@@ -696,8 +714,8 @@ impl RenderOnce for Slider {
                                 }
                             };
                             let next = match event.keystroke.key.as_str() {
-                                "left" | "down" => Some((value - step).clamp(0.0, 1.0)),
-                                "right" | "up" => Some((value + step).clamp(0.0, 1.0)),
+                                "left" | "down" => Some(snap_ticks((value - step).clamp(0.0, 1.0), tick_count)),
+                                "right" | "up" => Some(snap_ticks((value + step).clamp(0.0, 1.0), tick_count)),
                                 "home" => Some(0.0),
                                 "end" => Some(1.0),
                                 _ => None,
@@ -901,10 +919,11 @@ impl RenderOnce for CircularSlider {
             .use_keyed_state(
                 ElementId::Name(format!("{}-dial-focus", self.id).into()),
                 cx,
-                |_, cx| cx.focus_handle(),
+                |_, cx| cx.focus_handle().tab_stop(true),
             )
             .read(cx)
-            .clone();
+            .clone()
+            .tab_stop(!disabled);
         let focus_down = focus_handle.clone();
         let focus_tokens = tokens.clone();
 
@@ -916,7 +935,6 @@ impl RenderOnce for CircularSlider {
         if disabled && *dragging_state.read(cx) {
             dragging_state.update(cx, |d, _| *d = false);
         }
-        let is_dragging = *dragging_state.read(cx) && !disabled;
         let drag_down = dragging_state.clone();
         let drag_move = dragging_state.clone();
         let drag_up = dragging_state;
@@ -980,44 +998,19 @@ impl RenderOnce for CircularSlider {
                                             - std::f32::consts::FRAC_PI_2;
                                         let px_x = cx_p + r_ring * a.cos();
                                         let px_y = cy_p + r_ring * a.sin();
-                                        let mut pb = gpui::PathBuilder::fill();
-                                        let k = dot_r * 0.552_284_8;
-                                        pb.move_to(gpui::point(px(px_x), px(px_y - dot_r)));
-                                        pb.cubic_bezier_to(
-                                            gpui::point(px(px_x + dot_r), px(px_y)),
-                                            gpui::point(px(px_x + k), px(px_y - dot_r)),
-                                            gpui::point(px(px_x + dot_r), px(px_y - k)),
-                                        );
-                                        pb.cubic_bezier_to(
-                                            gpui::point(px(px_x), px(px_y + dot_r)),
-                                            gpui::point(px(px_x + dot_r), px(px_y + k)),
-                                            gpui::point(px(px_x + k), px(px_y + dot_r)),
-                                        );
-                                        pb.cubic_bezier_to(
-                                            gpui::point(px(px_x - dot_r), px(px_y)),
-                                            gpui::point(px(px_x - k), px(px_y + dot_r)),
-                                            gpui::point(px(px_x - dot_r), px(px_y + k)),
-                                        );
-                                        pb.cubic_bezier_to(
-                                            gpui::point(px(px_x), px(px_y - dot_r)),
-                                            gpui::point(px(px_x - dot_r), px(px_y - k)),
-                                            gpui::point(px(px_x - k), px(px_y - dot_r)),
-                                        );
-                                        pb.close();
-                                        if let Ok(path) = pb.build() {
+                                        if let Some(path) = crate::surface::build_circle_path(
+                                            px_x, px_y, dot_r, None,
+                                        ) {
                                             window.paint_path(path, tick_col);
                                         }
                                     }
                                 }
 
-                                if !is_dragging {
-                                    return;
-                                }
                                 let dm = drag_move.clone();
                                 let cb = cb_move.clone();
                                 window.on_mouse_event(
                                     move |event: &MouseMoveEvent, phase, window, cx| {
-                                        if phase != DispatchPhase::Bubble || !*dm.read(cx) {
+                                        if phase != DispatchPhase::Capture || !*dm.read(cx) {
                                             return;
                                         }
                                         if event.pressed_button != Some(MouseButton::Left) {
@@ -1041,7 +1034,7 @@ impl RenderOnce for CircularSlider {
                                 let du = drag_up.clone();
                                 window.on_mouse_event(
                                     move |event: &MouseUpEvent, phase, window, cx| {
-                                        if phase != DispatchPhase::Bubble
+                                        if phase != DispatchPhase::Capture
                                             || event.button != MouseButton::Left
                                         {
                                             return;
@@ -1096,31 +1089,9 @@ impl RenderOnce for CircularSlider {
                                         let dx = cx_p + r_pos * angle.cos();
                                         let dy = cy_p + r_pos * angle.sin();
                                         let dot_r = (w.min(h) * 0.085).clamp(2.2, 3.8);
-                                        let k = dot_r * 0.552_284_8;
-                                        let mut pb = gpui::PathBuilder::fill();
-                                        pb.move_to(gpui::point(px(dx), px(dy - dot_r)));
-                                        pb.cubic_bezier_to(
-                                            gpui::point(px(dx + dot_r), px(dy)),
-                                            gpui::point(px(dx + k), px(dy - dot_r)),
-                                            gpui::point(px(dx + dot_r), px(dy - k)),
-                                        );
-                                        pb.cubic_bezier_to(
-                                            gpui::point(px(dx), px(dy + dot_r)),
-                                            gpui::point(px(dx + dot_r), px(dy + k)),
-                                            gpui::point(px(dx + k), px(dy + dot_r)),
-                                        );
-                                        pb.cubic_bezier_to(
-                                            gpui::point(px(dx - dot_r), px(dy)),
-                                            gpui::point(px(dx - k), px(dy + dot_r)),
-                                            gpui::point(px(dx - dot_r), px(dy + k)),
-                                        );
-                                        pb.cubic_bezier_to(
-                                            gpui::point(px(dx), px(dy - dot_r)),
-                                            gpui::point(px(dx - dot_r), px(dy - k)),
-                                            gpui::point(px(dx - k), px(dy - dot_r)),
-                                        );
-                                        pb.close();
-                                        if let Ok(path) = pb.build() {
+                                        if let Some(path) = crate::surface::build_circle_path(
+                                            dx, dy, dot_r, None,
+                                        ) {
                                             window.paint_path(path, accent);
                                         }
                                     },
@@ -1131,6 +1102,7 @@ impl RenderOnce for CircularSlider {
                     )
                     .when(!disabled, |el| {
                         el.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                            cx.stop_propagation();
                             window.focus(&focus_down, cx);
                             drag_down.update(cx, |d, cx| {
                                 if !*d {
@@ -1158,11 +1130,15 @@ impl RenderOnce for CircularSlider {
                                     }
                                 }
                             };
+                            let end_val = match tick_count {
+                                Some(n) if n >= 2 => (n - 1) as f32 / n as f32,
+                                _ => 1.0 - step,
+                            };
                             let next = match event.keystroke.key.as_str() {
                                 "left" | "down" => Some((value - step).rem_euclid(1.0)),
                                 "right" | "up" => Some((value + step).rem_euclid(1.0)),
                                 "home" => Some(0.0),
-                                "end" => Some(0.75),
+                                "end" => Some(end_val),
                                 _ => None,
                             };
                             if let Some(next) = next {

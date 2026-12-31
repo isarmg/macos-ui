@@ -4,6 +4,8 @@
 //! macOS Traffic Lights, centered title, 1 physical-pixel hairline divider, and L2 Hardware G⁴
 //! elevated Liquid Glass surface.
 
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, FontWeight, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
     Styled, Window, div, prelude::FluentBuilder, px,
@@ -14,22 +16,33 @@ use crate::chrome::TrafficLights;
 use crate::controls::{ControlSize, Separator};
 use crate::surface::l2_elevated_panel;
 
+type PanelAction = Rc<dyn Fn(&mut Window, &mut App)>;
+
 #[derive(IntoElement)]
 pub struct UtilityPanel {
+    id: Option<SharedString>,
     title: SharedString,
     width: Pixels,
     show_traffic_lights: bool,
+    on_close: Option<PanelAction>,
     children: Vec<AnyElement>,
 }
 
 impl UtilityPanel {
     pub fn new(title: impl Into<SharedString>) -> Self {
         Self {
+            id: None,
             title: title.into(),
             width: px(280.0),
             show_traffic_lights: true,
+            on_close: None,
             children: Vec::new(),
         }
+    }
+
+    pub fn id(mut self, id: impl Into<SharedString>) -> Self {
+        self.id = Some(id.into());
+        self
     }
 
     pub fn width(mut self, width: Pixels) -> Self {
@@ -39,6 +52,11 @@ impl UtilityPanel {
 
     pub fn show_traffic_lights(mut self, show: bool) -> Self {
         self.show_traffic_lights = show;
+        self
+    }
+
+    pub fn on_close(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_close = Some(Rc::new(handler));
         self
     }
 }
@@ -54,6 +72,10 @@ impl RenderOnce for UtilityPanel {
         let tokens = cx.theme_tokens().clone();
         let grid = PhysicalPixelGrid::from_window(window);
         let header_h = grid.snap_even(px(28.0));
+        let panel_scope = self
+            .id
+            .unwrap_or_else(|| SharedString::from(format!("utility-panel-{}", self.title)));
+        let on_close = self.on_close;
 
         let inner = div()
             .w(grid.snap(self.width))
@@ -68,7 +90,14 @@ impl RenderOnce for UtilityPanel {
                     .flex_row()
                     .items_center()
                     .when(self.show_traffic_lights, |bar| {
-                        bar.child(TrafficLights::new().control_size(ControlSize::Small))
+                        let mut tl = TrafficLights::new()
+                            .id(panel_scope)
+                            .control_size(ControlSize::Small)
+                            .window_controls(false);
+                        if let Some(close_cb) = on_close {
+                            tl = tl.on_close(move |w, cx| close_cb(w, cx));
+                        }
+                        bar.child(tl)
                     })
                     .child(
                         div()

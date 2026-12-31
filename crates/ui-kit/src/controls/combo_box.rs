@@ -73,18 +73,8 @@ impl RenderOnce for ComboBox {
         let is_focused = super::sync_input_focus(&self.state, self.disabled, window, cx);
         let current_val: SharedString = self.state.read(cx).value().to_string().into();
 
-        let border_color = if is_focused {
-            tokens.control.input_border_focus
-        } else {
-            tokens.control.input_border
-        };
-        let fill_color = if self.disabled {
-            tokens.control.input_bg_disabled
-        } else if tokens.mode.is_dark() && is_focused {
-            gpui::Hsla::from(gpui::rgba(0xFFFFFF18))
-        } else {
-            tokens.control.input_bg
-        };
+        let (fill_color, border_color) =
+            super::input_frame_colors(&tokens, self.disabled, is_focused, false);
 
         let chevron_fg = if self.disabled {
             tokens.text.disabled
@@ -165,7 +155,7 @@ impl RenderOnce for ComboBox {
             let menu_nav_focus = menu_focus.clone();
             Popover::new(ElementId::Name(format!("{}-pop", self.id).into()))
                 .menu_style()
-                .anchor(PopoverAnchor::BottomRight)
+                .anchor(PopoverAnchor::TopRight)
                 .track_focus(&menu_focus)
                 .trigger_with(move |is_open, _, _| build_drop_trigger(is_open))
                 .content(move |_pop_state, _window, cx| {

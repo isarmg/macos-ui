@@ -24,7 +24,7 @@ def capsule_edge_measure(points, w, h, px, py):
     The ≤0.1px arc chord approximation is conservative at these sizes.
     """
     x,y = max(px,w-px), min(py,h-py)
-    if y < 0 or x > w: return -1.0,-1.0
+    if y < points[0][1] - 1e-5 or x > w: return -1.0,-1.0
     right = points[0][0]
     for (ax,ay),(bx,by) in zip(points,points[1:]):
         if ay <= y <= by and by > ay:
@@ -34,7 +34,7 @@ def capsule_edge_measure(points, w, h, px, py):
     if x > right+1e-5: return -1.0,-1.0
     best = float("inf")
     curved = float("inf")
-    chain = [(w/2,0.0), *points]
+    chain = [(w/2,points[0][1]), *points]
     for i,((ax,ay),(bx,by)) in enumerate(zip(chain,chain[1:])):
         dx,dy=bx-ax,by-ay
         t=max(0.0,min(1.0,((x-ax)*dx+(y-ay)*dy)/max(dx*dx+dy*dy,1e-10)))
@@ -93,12 +93,12 @@ def measure(folder: Path, strict: bool):
                 else: group = None
             elif group:
                 group = (group[1], int(group[2]))
-            X,Y,W,H = [round(v*scale) for v in (x,y,w,h)]
+            X,Y,W,H = [nearest_int(v*scale) for v in (x,y,w,h)]
             # Work only inside the stable central text area, excluding glass
             # rim, rounded ends, and contact shadow. Both themes are audited.
             contour = [(a*scale,b*scale) for a,b in edges.get(key, [])]
-            xm = 1 if contour else round(5*scale)
-            ym = 1 if contour else round(2.5*scale)
+            xm = 1 if contour else nearest_int(5*scale)
+            ym = 1 if contour else nearest_int(2.5*scale)
             bright = dark or key.endswith("primary") or key.endswith("danger")
             disabled = key == "button-audit-disabled" or key == "segment-audit-paired-2"
             threshold = (155 if dark else 205) if bright else (170 if disabled else 145)
@@ -134,7 +134,7 @@ def measure(folder: Path, strict: bool):
             contrast = None
             if pts:
                 bg = [linear_luminance(img.getpixel((xx,yy))) for yy in range(Y+H//2-1,Y+H//2+2)
-                      for xx in (X+round(3*scale),X+W-round(3*scale)-1)
+                      for xx in (X+nearest_int(3*scale),X+W-nearest_int(3*scale)-1)
                       if 0<=xx<img.width and 0<=yy<img.height]
                 inks = [linear_luminance(img.getpixel(pt)) for pt in pts]
                 if bg:
@@ -147,8 +147,8 @@ def measure(folder: Path, strict: bool):
             vertical_clearance=min(y0+0.5-y*scale,(y+h)*scale-(y1+0.5)) if pts else None
             all_rows.append([png.stem,key,text,scale,x,y,w,h,W,H,x0,y0,x1,y1,dx,dy,contrast,min_clearance,W/H if H else None,nominal,font_size,line_height,min_end_clearance,vertical_clearance])
             if strict and (group or key in ("button-audit-icon","popup-audit-popup","button-audit-normal","button-audit-disabled","segment-audit-paired-0","segment-audit-paired-1","segment-audit-paired-2")):
-                if nominal is None or abs(5*font_size-3*nominal)>0.001 or nominal%5 or font_size%1:
-                    violations.append(f"{png.stem} {key}: nominal height/font ratio {nominal}/{font_size} not exact integer 5:3")
+                if nominal is None or abs(2*font_size-nominal)>0.001 or nominal%5 or (line_height is not None and line_height > nominal*(2.0/3.0)+0.01):
+                    violations.append(f"{png.stem} {key}: nominal height/font ratio {nominal}/{font_size} (lh={line_height}) violates 2:1 / <=2/3 cap")
                 elif H != nearest_int(nominal*scale):
                     violations.append(f"{png.stem} {key}: physical height {H} != nearest pixel of {nominal}×{scale}")
                 if W < 2*math.ceil(1.5*H/2):

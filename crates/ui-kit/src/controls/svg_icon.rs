@@ -44,7 +44,11 @@ impl SvgIcon {
         Self {
             source: SvgSource::PathData {
                 data: data.into(),
-                view_box: view_box.max(1.0),
+                view_box: if view_box.is_finite() {
+                    view_box.max(1.0)
+                } else {
+                    24.0
+                },
                 stroke_width: None,
             },
             size: px(16.0),
@@ -59,7 +63,11 @@ impl SvgIcon {
             ..
         } = self.source
         {
-            *stroke_width = Some(width.max(0.25));
+            *stroke_width = Some(if width.is_finite() {
+                width.max(0.25)
+            } else {
+                1.5
+            });
         }
         self
     }
@@ -75,60 +83,105 @@ impl SvgIcon {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum SvgToken {
-    Cmd(char),
-    Num(f32),
+struct SvgCursor<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    i: usize,
 }
 
-fn tokenize_svg_path(d: &str) -> Vec<SvgToken> {
-    let mut out = Vec::new();
-    let bytes = d.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b.is_ascii_whitespace() || b == b',' {
-            i += 1;
-            continue;
+impl<'a> SvgCursor<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            bytes: src.as_bytes(),
+            i: 0,
         }
-        if b.is_ascii_alphabetic() {
-            out.push(SvgToken::Cmd(b as char));
-            i += 1;
-            continue;
+    }
+
+    fn skip_ws_comma(&mut self) {
+        while self.i < self.bytes.len()
+            && (self.bytes[self.i].is_ascii_whitespace() || self.bytes[self.i] == b',')
+        {
+            self.i += 1;
         }
-        let start = i;
+    }
+
+    fn peek_cmd(&mut self) -> Option<char> {
+        self.skip_ws_comma();
+        if self.i < self.bytes.len() && self.bytes[self.i].is_ascii_alphabetic() {
+            Some(self.bytes[self.i] as char)
+        } else {
+            None
+        }
+    }
+
+    fn next_cmd(&mut self) -> Option<char> {
+        let c = self.peek_cmd()?;
+        self.i += 1;
+        Some(c)
+    }
+
+    /// Parses a single SVG arc flag (`'0'` or `'1'`) without consuming adjacent digits
+    /// (supports compact SVGO/Figma/Lucide forms like `A4 4 0 012 12`).
+    fn next_flag(&mut self) -> Option<bool> {
+        self.skip_ws_comma();
+        if self.i < self.bytes.len() {
+            match self.bytes[self.i] {
+                b'0' => {
+                    self.i += 1;
+                    Some(false)
+                }
+                b'1' => {
+                    self.i += 1;
+                    Some(true)
+                }
+                _ => None,
+            }
+        } else {
+            None
+        }
+    }
+
+    fn next_num(&mut self) -> Option<f32> {
+        self.skip_ws_comma();
+        if self.i >= self.bytes.len() {
+            return None;
+        }
+        let start = self.i;
+        let b = self.bytes[self.i];
         if b == b'+' || b == b'-' {
-            i += 1;
+            self.i += 1;
         }
         let mut seen_dot = false;
         let mut seen_exp = false;
-        while i < bytes.len() {
-            let c = bytes[i];
+        let mut seen_digit = false;
+        while self.i < self.bytes.len() {
+            let c = self.bytes[self.i];
             if c.is_ascii_digit() {
-                i += 1;
+                seen_digit = true;
+                self.i += 1;
             } else if c == b'.' && !seen_dot && !seen_exp {
                 seen_dot = true;
-                i += 1;
-            } else if (c == b'e' || c == b'E') && !seen_exp && i > start {
+                self.i += 1;
+            } else if (c == b'e' || c == b'E') && !seen_exp && seen_digit {
                 seen_exp = true;
-                i += 1;
-                if i < bytes.len() && (bytes[i] == b'+' || bytes[i] == b'-') {
-                    i += 1;
+                self.i += 1;
+                if self.i < self.bytes.len()
+                    && (self.bytes[self.i] == b'+' || self.bytes[self.i] == b'-')
+                {
+                    self.i += 1;
                 }
             } else {
                 break;
             }
         }
-        if i > start
-            && let Ok(v) = d[start..i].parse::<f32>()
-            && v.is_finite()
-        {
-            out.push(SvgToken::Num(v));
-        } else if i == start {
-            i += 1;
+        if !seen_digit {
+            self.i = start;
+            return None;
         }
+        let v = self.src[start..self.i].parse::<f32>().ok()?;
+        v.is_finite().then_some(v)
     }
-    out
 }
 
 /// Builds a GPUI path from standard SVG `d` path commands mapped onto `(ox, oy, scale)`.
@@ -139,8 +192,7 @@ pub(crate) fn build_svg_path(
     scale: f32,
     stroke_width: Option<f32>,
 ) -> Option<gpui::Path> {
-    let tokens = tokenize_svg_path(d);
-    if tokens.is_empty() {
+    if d.trim().is_empty() {
         return None;
     }
     let mut pb = match stroke_width {
@@ -149,7 +201,7 @@ pub(crate) fn build_svg_path(
     };
     let map = |x: f32, y: f32| point(px(ox + x * scale), px(oy + y * scale));
 
-    let mut idx = 0usize;
+    let mut cur = SvgCursor::new(d);
     let mut cmd = ' ';
     let mut prev_cmd = ' ';
     let mut cx = 0.0f32;
@@ -158,24 +210,17 @@ pub(crate) fn build_svg_path(
     let mut sy = 0.0f32;
     let mut last_ctrl = (0.0f32, 0.0f32);
 
-    let next_num = |tokens: &[SvgToken], idx: &mut usize| -> Option<f32> {
-        if let Some(SvgToken::Num(v)) = tokens.get(*idx) {
-            *idx += 1;
-            Some(*v)
-        } else {
-            None
+    loop {
+        cur.skip_ws_comma();
+        if cur.i >= cur.bytes.len() {
+            break;
         }
-    };
-
-    while idx < tokens.len() {
-        if let SvgToken::Cmd(c) = tokens[idx] {
+        if let Some(c) = cur.next_cmd() {
             cmd = c;
-            idx += 1;
         }
         match cmd {
             'M' | 'm' => {
-                let (Some(x), Some(y)) = (next_num(&tokens, &mut idx), next_num(&tokens, &mut idx))
-                else {
+                let (Some(x), Some(y)) = (cur.next_num(), cur.next_num()) else {
                     break;
                 };
                 if cmd == 'm' {
@@ -192,8 +237,7 @@ pub(crate) fn build_svg_path(
                 cmd = if cmd == 'm' { 'l' } else { 'L' };
             }
             'L' | 'l' => {
-                let (Some(x), Some(y)) = (next_num(&tokens, &mut idx), next_num(&tokens, &mut idx))
-                else {
+                let (Some(x), Some(y)) = (cur.next_num(), cur.next_num()) else {
                     break;
                 };
                 if cmd == 'l' {
@@ -207,7 +251,7 @@ pub(crate) fn build_svg_path(
                 prev_cmd = cmd;
             }
             'H' | 'h' => {
-                let Some(x) = next_num(&tokens, &mut idx) else {
+                let Some(x) = cur.next_num() else {
                     break;
                 };
                 cx = if cmd == 'h' { cx + x } else { x };
@@ -215,7 +259,7 @@ pub(crate) fn build_svg_path(
                 prev_cmd = cmd;
             }
             'V' | 'v' => {
-                let Some(y) = next_num(&tokens, &mut idx) else {
+                let Some(y) = cur.next_num() else {
                     break;
                 };
                 cy = if cmd == 'v' { cy + y } else { y };
@@ -224,12 +268,12 @@ pub(crate) fn build_svg_path(
             }
             'C' | 'c' => {
                 let (Some(x1), Some(y1), Some(x2), Some(y2), Some(x), Some(y)) = (
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_num(),
                 ) else {
                     break;
                 };
@@ -246,10 +290,10 @@ pub(crate) fn build_svg_path(
             }
             'S' | 's' => {
                 let (Some(x2), Some(y2), Some(x), Some(y)) = (
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_num(),
                 ) else {
                     break;
                 };
@@ -271,10 +315,10 @@ pub(crate) fn build_svg_path(
             }
             'Q' | 'q' => {
                 let (Some(x1), Some(y1), Some(x), Some(y)) = (
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_num(),
                 ) else {
                     break;
                 };
@@ -290,8 +334,7 @@ pub(crate) fn build_svg_path(
                 prev_cmd = cmd;
             }
             'T' | 't' => {
-                let (Some(x), Some(y)) = (next_num(&tokens, &mut idx), next_num(&tokens, &mut idx))
-                else {
+                let (Some(x), Some(y)) = (cur.next_num(), cur.next_num()) else {
                     break;
                 };
                 let (c1x, c1y) = if matches!(prev_cmd, 'Q' | 'q' | 'T' | 't') {
@@ -316,13 +359,13 @@ pub(crate) fn build_svg_path(
                     Some(x),
                     Some(y),
                 ) = (
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
-                    next_num(&tokens, &mut idx),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_num(),
+                    cur.next_flag(),
+                    cur.next_flag(),
+                    cur.next_num(),
+                    cur.next_num(),
                 )
                 else {
                     break;
@@ -331,8 +374,8 @@ pub(crate) fn build_svg_path(
                 pb.arc_to(
                     gpui::point(px(rx.abs() * scale), px(ry.abs() * scale)),
                     px(rot_deg),
-                    large_arc != 0.0,
-                    sweep != 0.0,
+                    large_arc,
+                    sweep,
                     map(tx, ty),
                 );
                 cx = tx;
@@ -347,7 +390,7 @@ pub(crate) fn build_svg_path(
                 cmd = ' ';
             }
             _ => {
-                idx += 1;
+                cur.i += 1;
             }
         }
     }
@@ -408,9 +451,9 @@ mod tests {
 
         assert!(build_svg_path("   ", 0.0, 0.0, 1.0, None).is_none());
 
-        // Regression tests: scientific notation boundary & S/T/A SVG commands
+        // Regression tests: scientific notation boundary, compact arc flags, & S/T/A SVG commands
         let smooth_and_arc = build_svg_path(
-            "M2 12 C2 6 6 2 12 2 S22 6 22 12 Q22 18 16 20 T4 18 A4 4 0 0 1 2 12 Z",
+            "M2 12 C2 6 6 2 12 2 S22 6 22 12 Q22 18 16 20 T4 18 A4 4 0 012 12 Z",
             0.0,
             0.0,
             1.0,
